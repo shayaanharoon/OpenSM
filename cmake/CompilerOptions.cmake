@@ -1,0 +1,21 @@
+function(opensm_configure_target target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /permissive-)
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+
+    if(OPENSM_ENABLE_SANITIZERS)
+        if(MSVC OR NOT CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
+            message(FATAL_ERROR "OPENSM_ENABLE_SANITIZERS requires GNU or Clang with GNU-style flags")
+        endif()
+        target_compile_options(${target} PRIVATE
+            -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
+        target_link_options(${target} PRIVATE -fsanitize=address,undefined)
+    endif()
+
+    if(OPENSM_ENABLE_CLANG_TIDY)
+        find_program(OPENSM_CLANG_TIDY NAMES clang-tidy REQUIRED)
+        set_property(TARGET ${target} PROPERTY CXX_CLANG_TIDY "${OPENSM_CLANG_TIDY}")
+    endif()
+endfunction()

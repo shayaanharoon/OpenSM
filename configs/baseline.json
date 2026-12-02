@@ -1,0 +1,5 @@
+{
+  "sm_count": 4,
+  "warp_size": 8,
+  "resident_warps_per_sm": 8
+}

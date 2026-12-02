@@ -1,0 +1,18 @@
+# Verification and validation plan
+
+| Evidence | Question | Method |
+| --- | --- | --- |
+| Functional correctness | Does the ISA produce the specified architectural state? | Hand-checked opcode tests and differential comparisons against the independent functional reference |
+| Internal timing validation | Does the cycle engine implement its documented timing rules? | Hand-calculated microbenchmarks with exact issues, completions, stalls, and termination cycles |
+| External simulator calibration | How does the model compare on matched behavior to a published or external model? | State correspondence and configuration mapping first, then quantified discrepancies and documented assumptions |
+
+| Milestone | Required cases |
+| --- | --- |
+| M0 | Process exit code, stdout, and stderr for default use, help, version, and invalid argument |
+| M1 | Opcode boundaries, register and predicate state, memory alignment and bounds, parser diagnostics, config validation, deterministic functional runs |
+| M2–M3 | Configured latency, dependent issue at writeback, RAW/WAW, unit capacity, arbitration and policy tie-breakers, differential execution and deterministic traces |
+| M4 | Uniform and divergent paths, nested reconvergence, masked writes, barrier arrival and generation, deadlock versus long-latency progress |
+| M5 | Coalescing, shared bank conflicts, cache hit/miss and replacement, memory consistency litmus tests, DRAM service/queue pressure |
+| M6–M8 | Block placement and completion, multi-SM contention, workload outputs, repeatable experiments, export validation, external comparisons |
+
+Keep timing fixtures small enough to annotate each cycle. Put independent expectations in the test data or test comments and record intermediate events for diagnosis. For differential tests, compare active lane register and predicate state plus defined memory outputs. Avoid racy programs until the memory model assigns defined outcomes. Use fixed seeds for generated test cases and report seeds when a failure occurs.
