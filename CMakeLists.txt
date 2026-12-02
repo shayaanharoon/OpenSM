@@ -1,26 +1,41 @@
 cmake_minimum_required(VERSION 3.22)
-project(OpenSM VERSION 0.0.1 LANGUAGES CXX)
+project(OpenSM VERSION 0.1.0 LANGUAGES CXX)
 
 option(OPENSM_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(OPENSM_ENABLE_CLANG_TIDY "Run clang-tidy during compilation" OFF)
 
 include(cmake/CompilerOptions.cmake)
+include(cmake/Dependencies.cmake)
+
+add_library(opensm_model STATIC src/isa/program.cpp src/core/functional.cpp src/core/config.cpp)
+target_include_directories(opensm_model PUBLIC include)
+target_compile_features(opensm_model PUBLIC cxx_std_20)
+target_link_libraries(opensm_model PRIVATE nlohmann_json::nlohmann_json)
+opensm_configure_target(opensm_model)
 
 add_executable(opensm src/main.cpp)
-target_compile_features(opensm PRIVATE cxx_std_20)
-set_target_properties(opensm PROPERTIES CXX_EXTENSIONS OFF)
+target_link_libraries(opensm PRIVATE opensm_model)
 target_compile_definitions(opensm PRIVATE OPENSM_VERSION="${PROJECT_VERSION}")
 opensm_configure_target(opensm)
 
 include(CTest)
 if(BUILD_TESTING)
-    foreach(case IN ITEMS default help version invalid)
+    opensm_add_googletest()
+    add_executable(opensm_tests tests/unit/program_test.cpp tests/unit/functional_test.cpp
+                    tests/unit/config_test.cpp)
+    target_link_libraries(opensm_tests PRIVATE opensm_model GTest::gtest_main)
+    opensm_configure_target(opensm_tests)
+    include(GoogleTest)
+    gtest_discover_tests(opensm_tests DISCOVERY_MODE PRE_TEST)
+
+    foreach(case IN ITEMS default help version invalid run invalid_config missing_file)
         add_test(
             NAME cli.${case}
             COMMAND "${CMAKE_COMMAND}"
                 "-DEXECUTABLE=$<TARGET_FILE:opensm>"
                 "-DCASE=${case}"
                 "-DVERSION=${PROJECT_VERSION}"
+                "-DPROJECT_ROOT=${CMAKE_CURRENT_SOURCE_DIR}"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/cli_smoke.cmake"
         )
     endforeach()

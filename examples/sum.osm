@@ -1,0 +1,5 @@
+# Each lane stores the result of 20 + 22 in r0.
+MOVI r1, 20
+MOVI r2, 22
+ADD r0, r1, r2
+HALT

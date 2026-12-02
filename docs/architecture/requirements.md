@@ -11,4 +11,4 @@
 | E4 | Use a functional reference independent of the cycle engine's state updates | Differential tests over deterministic, data-race-free workloads |
 | E5 | Export counters and optional traces for external analysis | JSON and CSV schema tests, reproducible Python and Matplotlib analysis |
 
-M0 delivers the build and project scaffolding. Accuracy claims will require the separate evidence gates in the [validation plan](../validation/plan.md).
+M1 delivers the assembler, single-warp functional reference, and minimal configuration validation. Timing behavior and accuracy claims require the separate evidence gates in the [validation plan](../validation/plan.md).

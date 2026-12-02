@@ -13,4 +13,4 @@ cmake --build build-clang --parallel
 ctest --test-dir build-clang --output-on-failure --no-tests=error
 ```
 
-M0 uses CTest to exercise the executable as a subprocess. Introduce GoogleTest in M1 with the first instruction tests. Add regression tests when fixing architectural behavior or timing. Use synthetic programs, public material with compatible terms, and independently authored implementations. Include hand-derived expectations with timing tests.
+CTest runs the CLI tests and discovers the GoogleTest instruction, parser, and configuration suites. CMake verifies the downloaded archives against the hashes in `cmake/Dependencies.cmake`. For an offline configure, unpack the matching pinned releases and pass `-DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=<json-source-dir>` and `-DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=<googletest-source-dir>`. Use `-DBUILD_TESTING=OFF` to build only the simulator. Add regression tests when fixing architectural behavior or timing. Use synthetic programs, public material with compatible terms, and independently authored implementations. Include hand-derived expectations with timing tests.

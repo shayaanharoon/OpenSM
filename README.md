@@ -4,7 +4,7 @@ OpenSM is an open-source, configurable cycle-level SIMT GPU architecture simulat
 
 ## Status
 
-M0 provides a C++20 build, a minimal CLI, four CLI smoke tests, CI configuration, and architectural specifications. It does not yet execute instructions, advance simulated cycles, or read JSON configurations. Benchmark results will appear after the workloads and counters are implemented and validated.
+M1 executes OpenSM assembly in a deterministic single-warp functional model with lane-local integer and predicate registers, uniform branches, and flat global memory. The CLI accepts the minimal JSON configuration and reports each lane’s final `r0`. Cycle timing, scheduling, divergence, barriers, and the memory hierarchy are later milestones. Benchmark results will follow the verified workloads and counters.
 
 ## Planned architecture
 
@@ -21,7 +21,7 @@ The decoded program is the shared input to both execution models. Their executio
 
 ## Build and test
 
-Use CMake 3.22 or newer and a C++20 compiler. On Linux or WSL2, install a compiler and CMake through your distribution. For native Windows, install Visual Studio with **Desktop development with C++** and use its CMake or one on your PATH.
+Use CMake 3.22 or newer and a C++20 compiler. CMake fetches pinned source releases for the JSON parser and, when `BUILD_TESTING` is enabled, GoogleTest. On Linux or WSL2, install a compiler and CMake through your distribution. For native Windows, install Visual Studio with **Desktop development with C++** and use its CMake or one on your PATH.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
@@ -29,14 +29,17 @@ cmake --build build --config Debug --parallel
 ctest --test-dir build -C Debug --output-on-failure --no-tests=error
 ```
 
-For a quick start on Linux or WSL2, run `./build/opensm --version`. With the default Visual Studio generator on Windows, run `.\build\Debug\opensm.exe --version` in PowerShell. Either prints `OpenSM 0.0.1`. Replace `--version` with `--help` to see the available options. See [contributing](CONTRIBUTING.md) for clang-format, clang-tidy, and sanitizer commands.
+On Linux or WSL2, run `./build/opensm run examples/sum.osm --config configs/minimal.json`. With the default Visual Studio generator on Windows, run `.\build\Debug\opensm.exe run examples/sum.osm --config configs/minimal.json` in PowerShell. The example executes four warp instructions and prints `r0 = 42` for each of eight lanes. `--help` lists all CLI options.
+
+See the [ISA specification](docs/isa/specification.md) for assembly syntax, the [functional reference design](docs/design/functional-reference.md) for the configuration and execution contract, and [contributing](CONTRIBUTING.md) for offline builds, clang-format, clang-tidy, and sanitizers.
 
 ## Repository organization
 
 | Path | Responsibility |
 | --- | --- |
 | `include/opensm/`, `src/` | Public interfaces, implementations, and CLI |
-| `configs/` | Draft minimal and baseline JSON configurations |
+| `configs/` | M1 minimal configuration and planned research baseline |
+| `examples/` | Runnable assembly examples |
 | `tests/` | Unit, integration, and regression tests |
 | `benchmarks/`, `experiments/` | Workloads and experiment definitions |
 | `scripts/`, `tools/`, `results/` | Automation, utilities, and local run outputs |
