@@ -20,4 +20,4 @@ The functional CLI accepts exactly three positive integer JSON fields.
 
 The default matches [minimal.json](../../configs/minimal.json). [baseline.json](../../configs/baseline.json) is a future research configuration and is rejected by M1. The CLI starts with 64 KiB of zero-filled flat global memory and prints the completed warp instruction count and each lane's final `r0`. The C++ API exposes complete state and accepts caller-sized memory.
 
-Verification covers every executable M1 opcode, parser errors with source locations, unchanged state on failed instructions, configuration validation, and deterministic execution. M2 will add an independently checked timing trace and compare timed final state against the reference.
+Verification covers every executable M1 opcode, parser errors with source locations, unchanged state on failed instructions, configuration validation, and deterministic execution. M2 checks hand-calculated timing traces and compares timed final state against this reference. See the [timing specification](timing-and-scheduling.md).

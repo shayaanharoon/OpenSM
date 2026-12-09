@@ -1,13 +1,13 @@
 #include "opensm/core/config.hpp"
 
-#include "opensm/core/functional.hpp"
-
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
+#include <limits>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace opensm {
 namespace {
@@ -22,44 +22,126 @@ std::uint64_t positive_integer(const Json &object, const char *field) {
     return value->get<std::uint64_t>();
 }
 
-} // namespace
-
-FunctionalConfig parse_functional_config(std::string_view source) {
-    std::set<std::string> seen_keys;
-    const auto reject_duplicate = [&](int depth, Json::parse_event_t event, Json &value) {
-        if (depth == 1 && event == Json::parse_event_t::key) {
+Json parse_json(std::string_view source) {
+    std::vector<std::set<std::string>> object_keys;
+    const auto reject_duplicate = [&](int /*depth*/, Json::parse_event_t event, Json &value) {
+        switch (event) {
+        case Json::parse_event_t::object_start:
+            object_keys.emplace_back();
+            break;
+        case Json::parse_event_t::object_end:
+            object_keys.pop_back();
+            break;
+        case Json::parse_event_t::key: {
             const auto &key = value.get_ref<const std::string &>();
-            if (!seen_keys.insert(key).second) {
+            if (!object_keys.back().insert(key).second) {
                 throw std::runtime_error("duplicate configuration field '" + key + "'");
             }
+            break;
+        }
+        default:
+            break;
         }
         return true;
     };
 
-    Json config;
     try {
-        config = Json::parse(source.begin(), source.end(), reject_duplicate);
+        auto config = Json::parse(source.begin(), source.end(), reject_duplicate);
+        if (!config.is_object()) {
+            throw std::runtime_error("configuration must be a JSON object");
+        }
+        return config;
     } catch (const Json::exception &error) {
         throw std::runtime_error(std::string{"invalid configuration JSON: "} + error.what());
     }
+}
 
-    if (!config.is_object()) {
-        throw std::runtime_error("configuration must be a JSON object");
-    }
-    for (const auto &field : seen_keys) {
-        if (field != "sm_count" && field != "warp_size" && field != "resident_warps_per_sm") {
-            throw std::runtime_error("unknown configuration field '" + field + "'");
+CycleConfig parse_launch(const Json &config, bool timed) {
+    for (auto field = config.begin(); field != config.end(); ++field) {
+        const auto &key = field.key();
+        if (key != "sm_count" && key != "warp_size" && key != "resident_warps_per_sm" &&
+            !(timed && key == "timing")) {
+            throw std::runtime_error("unknown configuration field '" + key + "'");
         }
     }
-    if (positive_integer(config, "sm_count") != 1 ||
-        positive_integer(config, "resident_warps_per_sm") != 1) {
+
+    const auto sm_count = positive_integer(config, "sm_count");
+    const auto resident_warps = positive_integer(config, "resident_warps_per_sm");
+    if (!timed && (sm_count != 1 || resident_warps != 1)) {
         throw std::runtime_error("M1 requires one SM and one resident warp per SM");
     }
-    const auto warp_size = positive_integer(config, "warp_size");
-    if (warp_size > max_functional_lanes) {
-        throw std::runtime_error("M1 supports warp_size from 1 to 8");
+    if (timed && (sm_count != 1 || resident_warps > max_resident_warps)) {
+        throw std::runtime_error("timed mode requires one SM and one to eight resident warps");
     }
-    return {static_cast<std::size_t>(warp_size)};
+    const auto warp_size = positive_integer(config, "warp_size");
+    if (warp_size > max_warp_lanes) {
+        throw std::runtime_error("supported warp_size is 1 to 8");
+    }
+    return {{static_cast<std::size_t>(warp_size)}, {}, static_cast<std::size_t>(resident_warps)};
+}
+
+std::uint32_t latency_value(const Json &timing, const char *field) {
+    const auto value = positive_integer(timing, field);
+    if (value > std::numeric_limits<std::uint32_t>::max()) {
+        throw std::runtime_error(std::string{field} + " exceeds the 32-bit latency range");
+    }
+    return static_cast<std::uint32_t>(value);
+}
+
+SchedulerPolicy parse_scheduler(const Json &value) {
+    if (value == "round_robin") {
+        return SchedulerPolicy::round_robin;
+    }
+    if (value == "greedy_then_oldest") {
+        return SchedulerPolicy::greedy_then_oldest;
+    }
+    if (value == "oldest_ready") {
+        return SchedulerPolicy::oldest_ready;
+    }
+    if (value == "two_level") {
+        return SchedulerPolicy::two_level;
+    }
+    throw std::runtime_error("scheduler must name an implemented scheduling policy");
+}
+
+CycleOptions parse_timing(const Json &timing) {
+    if (!timing.is_object()) {
+        throw std::runtime_error("timing must be a JSON object");
+    }
+
+    CycleOptions options;
+    for (auto field = timing.begin(); field != timing.end(); ++field) {
+        const auto &key = field.key();
+        if (key == "alu_latency") {
+            options.latency.alu = latency_value(timing, "alu_latency");
+        } else if (key == "multiply_latency") {
+            options.latency.multiply = latency_value(timing, "multiply_latency");
+        } else if (key == "control_latency") {
+            options.latency.control = latency_value(timing, "control_latency");
+        } else if (key == "cycle_limit") {
+            options.cycle_limit = positive_integer(timing, "cycle_limit");
+        } else if (key == "scheduler") {
+            options.scheduler = parse_scheduler(*field);
+        } else {
+            throw std::runtime_error("unknown timing field '" + key + "'");
+        }
+    }
+    return options;
+}
+
+} // namespace
+
+FunctionalConfig parse_functional_config(std::string_view source) {
+    return parse_launch(parse_json(source), false).launch;
+}
+
+CycleConfig parse_cycle_config(std::string_view source) {
+    const auto config = parse_json(source);
+    auto result = parse_launch(config, true);
+    if (const auto timing = config.find("timing"); timing != config.end()) {
+        result.timing = parse_timing(*timing);
+    }
+    return result;
 }
 
 } // namespace opensm

@@ -10,7 +10,8 @@
 | --- | --- |
 | M0 | Process exit code, stdout, and stderr for default use, help, version, and invalid argument |
 | M1 | Opcode boundaries, register and predicate state, memory alignment and bounds, parser diagnostics, config validation, deterministic functional runs |
-| M2–M3 | Configured latency, dependent issue at writeback, RAW/WAW, unit capacity, arbitration and policy tie-breakers, differential execution and deterministic traces |
+| M2 | Exact issue and retirement cycles, configurable ALU/multiply/control latency, in-flight stalls, bounded loops, trace invariance, and differential final state over every timed opcode |
+| M3 | Exact RAW, WAW, control and structural stalls, predicate hazards, deterministic per-warp issue and retirement, and final-state comparison for every policy |
 | M4 | Uniform and divergent paths, nested reconvergence, masked writes, barrier arrival and generation, deadlock versus long-latency progress |
 | M5 | Coalescing, shared bank conflicts, cache hit/miss and replacement, memory consistency litmus tests, DRAM service/queue pressure |
 | M6–M8 | Block placement and completion, multi-SM contention, workload outputs, repeatable experiments, export validation, external comparisons |

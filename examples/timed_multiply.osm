@@ -1,0 +1,5 @@
+# With the default ALU, multiply, and control latencies, this takes seven cycles.
+MOVI r1, 6
+MOVI r2, 7
+MUL r0, r1, r2
+HALT

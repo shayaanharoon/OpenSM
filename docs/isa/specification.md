@@ -24,4 +24,4 @@ A successful non-control instruction advances the PC by one. Fetch beyond the pr
 
 A memory effective address is the mathematical sum of the unsigned base and signed offset. The model rejects 32-bit address overflow and underflow, misalignment, and words extending past allocated memory. All lanes are checked before any lane can update state. Several lanes may load the same word. Several lanes storing the same word in one instruction raise an error. These rules give M1 a deterministic, race-free reference for later differential testing. Inter-warp memory ordering will be specified with the timed model.
 
-The ISA defines effects. The M1 reference has no cycle counter. The [draft timing design](../design/timing-and-scheduling.md) gives the planned execution latency and ordering for M2 and later.
+The ISA defines effects. The M1 reference has no cycle counter. The [M2 timing design](../design/timing-and-scheduling.md) defines latency and writeback order for integer and uniform control instructions. LOAD and STORE run through the functional reference until M5 introduces timed memory.

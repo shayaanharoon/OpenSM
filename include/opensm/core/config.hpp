@@ -1,6 +1,8 @@
 #ifndef OPENSM_CORE_CONFIG_HPP
 #define OPENSM_CORE_CONFIG_HPP
 
+#include "opensm/core/cycle.hpp"
+
 #include <cstddef>
 #include <string_view>
 
@@ -13,7 +15,14 @@ struct FunctionalConfig {
     std::size_t warp_size = default_warp_size;
 };
 
+struct CycleConfig {
+    FunctionalConfig launch;
+    CycleOptions timing;
+    std::size_t resident_warps = 1;
+};
+
 [[nodiscard]] FunctionalConfig parse_functional_config(std::string_view source);
+[[nodiscard]] CycleConfig parse_cycle_config(std::string_view source);
 
 } // namespace opensm
 

@@ -4,20 +4,20 @@ OpenSM is an open-source, configurable cycle-level SIMT GPU architecture simulat
 
 ## Status
 
-M1 executes OpenSM assembly in a deterministic single-warp functional model with lane-local integer and predicate registers, uniform branches, and flat global memory. The CLI accepts the minimal JSON configuration and reports each lane’s final `r0`. Cycle timing, scheduling, divergence, barriers, and the memory hierarchy are later milestones. Benchmark results will follow the verified workloads and counters.
+M3 adds up to eight resident warps on one SM, scoreboard-based readiness, and four warp scheduling policies. The M2 serial timing baseline remains available alongside M3. The independent M1 functional reference executes integer instructions, uniform branches, and flat global memory. Timed memory, divergence, and barriers are later milestones.
 
-## Planned architecture
+## Architecture
 
 ```mermaid
 flowchart LR
     A["Assembly parser"] --> P["Decoded program"]
     P --> F["Functional reference"]
     P --> T["Cycle engine"]
-    T --> M["Memory hierarchy"]
+    T -.-> M["Planned memory hierarchy"]
     T --> S["Counters and traces"]
 ```
 
-The decoded program is the shared input to both execution models. Their execution state and semantic checks are independent so differential tests can detect mismatches. See the [architecture specification](docs/architecture/overview.md).
+The decoded program is the shared input to both execution models. Their execution state and semantic checks are independent so differential tests can detect mismatches. See the [architecture specification](docs/architecture/overview.md) and the [M2 SM datapath and cycle contract](docs/design/timing-and-scheduling.md).
 
 ## Build and test
 
@@ -31,6 +31,10 @@ ctest --test-dir build -C Debug --output-on-failure --no-tests=error
 
 On Linux or WSL2, run `./build/opensm run examples/sum.osm --config configs/minimal.json`. With the default Visual Studio generator on Windows, run `.\build\Debug\opensm.exe run examples/sum.osm --config configs/minimal.json` in PowerShell. The example executes four warp instructions and prints `r0 = 42` for each of eight lanes. `--help` lists all CLI options.
 
+For cycle timing, run `./build/opensm simulate examples/timed_multiply.osm --trace` on Linux or WSL2. With the Visual Studio generator, run `.\build\Debug\opensm.exe simulate examples/timed_multiply.osm --trace`. The default run processes seven cycles. Add `--config configs/timed.json` to use four-cycle multiplication and compare the resulting eight-cycle run.
+
+Run `opensm simulate examples/timed_multiply.osm --config configs/multiwarp.json --trace` using the built executable to see two warps compete for the shared multiplier. The trace identifies the warp on each issue and retirement event. Change `timing.scheduler` to compare the four M3 policies.
+
 See the [ISA specification](docs/isa/specification.md) for assembly syntax, the [functional reference design](docs/design/functional-reference.md) for the configuration and execution contract, and [contributing](CONTRIBUTING.md) for offline builds, clang-format, clang-tidy, and sanitizers.
 
 ## Repository organization
@@ -38,7 +42,7 @@ See the [ISA specification](docs/isa/specification.md) for assembly syntax, the 
 | Path | Responsibility |
 | --- | --- |
 | `include/opensm/`, `src/` | Public interfaces, implementations, and CLI |
-| `configs/` | M1 minimal configuration and planned research baseline |
+| `configs/` | Minimal launch, serial and multi-warp timing profiles, and planned research baseline |
 | `examples/` | Runnable assembly examples |
 | `tests/` | Unit, integration, and regression tests |
 | `benchmarks/`, `experiments/` | Workloads and experiment definitions |

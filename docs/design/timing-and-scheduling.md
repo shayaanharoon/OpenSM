@@ -1,28 +1,101 @@
-# Draft timing, pipeline, and scheduling specification
+# Timing, pipeline, and scheduling specification
 
-At M2, begin with one SM, one resident warp, in-order issue, and at most one issue per cycle. Fetch from the decoded program and derive the candidate at the warp PC. The first model combines fetch and issue eligibility in a cycle. Text decoding happens before execution. Separate fetch or decode stage latencies can be introduced when a research question requires them.
+## M2 single-SM datapath
 
-| Phase within cycle C | Planned rule |
+M2 models one SM and one resident warp, with in-order issue and one instruction in flight. The assembler resolves instructions before the simulation. The warp's instruction-index PC selects a decoded instruction, and lane operands are read at issue. The simulator captures the instruction's result and holds it in a pending slot for its configured latency. Register, predicate, PC, and halt changes become architectural only at retirement.
+
+```mermaid
+flowchart TD
+    Program["Decoded program"] --> Issue["Fetch and issue"]
+    Warp["Warp PC and lane state"] --> Issue
+    Issue --> Execute["ALU and control"]
+    Execute --> Pending["Pending instruction slot"]
+    Pending --> Retire["Retire and write back"]
+    Retire --> Warp
+    Issue --> Observe["Counters and optional trace"]
+    Retire --> Observe
+```
+
+Serial issue provides a cycle-level baseline with no bypass network or scoreboard. It stalls regardless of whether the next instruction reads a pending result. M3 distinguishes structural pressure from register dependencies with overlapping work and multiple resident warps.
+
+## Cycle contract
+
+| Phase within cycle C | M2 behavior |
 | --- | --- |
-| Complete and write back | Apply completions due at or before C in stable order by due cycle, SM ID, then issue sequence. Release matching reservations. |
-| Admission and readiness | Admit blocks when implemented and sample dependencies, barrier status, and unit/queue capacity. |
-| Select and issue | Select from eligible candidates, capture source operands and active mask, reserve resources, and enqueue the completion. |
-| Account and advance | Record outcomes and advance the cycle unless all warps and pending work have drained. |
+| Complete and write back | Advance the pending slot by one cycle. If it is due, commit the whole instruction and record retirement. |
+| Fetch and issue | If the warp is running and the slot is free, fetch at the current PC and issue one instruction. This may happen in the cycle that freed the slot. |
+| Account | Count the processed cycle. A still-occupied slot contributes one in-flight stall cycle. Stop after the cycle in which HALT retires. |
 
-An operation with latency L issued at C writes back at C + L, where L is at least one. A dependent instruction can issue in the writeback cycle. Latency and initiation interval are independent. An implementation that permits multiple in-flight writes must prevent younger overlapping destinations from overwriting the result out of program order. M3 starts with conservative warp-register reservations for RAW and WAW and captures sources at issue to avoid WAR. First-use tests will distinguish an occupied execution unit from a data dependency.
+An instruction issued at cycle `C` with latency `L` retires at cycle `C + L`. Its PC remains current until retirement. Taken branches redirect fetch in the retirement cycle. Conditional branches require the same predicate value in every active lane. HALT retains its own PC, counts as an issued and retired instruction, and does not fetch a successor.
 
-The cycle counter measures the number of cycle phases processed, including the final completion phase. With the first issue at cycle 0, a one-cycle operation completes at cycle 1. A dependent operation can issue at cycle 1. With no further work and that operation completing at cycle 2, the last processed cycle index is 2 and elapsed cycles are 3.
+An issue-time fault preserves previously retired state. Reaching the cycle budget with instructions still pending discards unretired effects. The reference API retains the last retired architectural state, and a new call starts a fresh clock and pending slot. A budget fault is a run bound. Deadlock detection comes with later timed events and barriers.
 
-## Candidate policies
+| Latency class | Opcodes | Default cycles |
+| --- | --- | --- |
+| ALU | ADD, SUB, AND, OR, XOR, SHL, SHR, MOV, MOVI, CMP | 1 |
+| Multiply | MUL | 3 |
+| Control | BRA, BR, HALT | 1 |
 
-Eligibility is common to all policies. Use stable warp IDs as final tie-breakers. Warp age is time since admission, except where a policy explicitly uses ready waiting time.
+LOAD, STORE, and BAR fault if fetched in the timed path. LOAD and STORE remain available through the functional reference. Divergent control flow and barriers are planned for M4. Timed memory service is planned for M5.
 
-| Policy | Proposed selection rule |
+The launch fields are the same as for the [M1 functional reference](functional-reference.md). `simulate` additionally accepts an optional `timing` object with `alu_latency`, `multiply_latency`, `control_latency`, and `cycle_limit`. Omitted values use the defaults above and a limit of 1,000,000 cycles. All values are positive integers. Latencies fit in 32 bits and the cycle limit in 64 bits. See [timed.json](../../configs/timed.json) for an example with four-cycle multiplication.
+
+## Hand-calculated example
+
+The [timed multiply example](../../examples/timed_multiply.osm) uses two immediate moves followed by a dependent multiply and a halt. With default latencies it processes seven cycles, retires four warp instructions, and counts two cycles blocked by the pending multiply.
+
+| Cycle | Retirement | Issue |
+| --- | --- | --- |
+| 0 | — | MOVI at PC 0 |
+| 1 | MOVI at PC 0 | MOVI at PC 1 |
+| 2 | MOVI at PC 1 | MUL at PC 2 |
+| 3–4 | — | Blocked by the pending MUL |
+| 5 | MUL at PC 2 | HALT at PC 3 |
+| 6 | HALT at PC 3 | — |
+
+The optional trace records the cycle index and instruction PC for every issue and retirement. If both occur in the same cycle, retirement comes first in the trace. The final state and counters are identical with tracing enabled or disabled.
+
+## M3 resident warps and scoreboarding
+
+M3 adds one to eight resident warps on one SM. All warps are admitted at cycle zero and run the same decoded program. Each warp owns independent lane state, a fetch PC, a scoreboard, and an in-order retirement queue. M3 shares the M2 execution semantics and latency classes. Each ALU, multiplier, and control unit accepts one instruction at a time and becomes available again at its execution completion. The SM can issue at most one instruction per cycle across all three units.
+
+```mermaid
+flowchart TD
+    Heads["Resident warp instruction heads"] --> Ready["Scoreboard and unit readiness"]
+    Ready --> Select["Warp policy"]
+    Select --> Execute["ALU, multiply, or control"]
+    Execute --> Retire["Per-warp in-order retirement"]
+    Retire --> Heads
+    Retire --> Ready
+```
+
+1. At the start of a cycle, retire completed queue heads. A younger result that finished first waits for older work in its own warp. When several heads can retire, select the smallest global issue cycle and repeat until no eligible head remains.
+2. Sample each live warp's next instruction and the unit availability after writeback. A pending write to any source is RAW. A pending write to a destination is WAW. The scoreboard covers integer and predicate registers. Both types of reservations clear at retirement.
+3. Issue one eligible warp. Capture its operand values immediately, reserve its destination and execution unit, and enqueue its result. Capturing values makes a later write to an earlier instruction's source safe. Branches and HALT wait for earlier instructions from the same warp to retire, then stop that warp's fetch until their own retirement.
+4. End after the final HALT retires, or report a cycle-budget fault. On issue or budget failure, each warp retains the architectural state of its retired prefix.
+
+| Counter | Sampling rule |
 | --- | --- |
-| Round-robin | Scan eligible resident slots cyclically from the slot after the last issued slot. Advance the cursor only on issue. |
-| Greedy-then-oldest | Prefer the last issued warp while eligible; otherwise choose the eligible warp with the earliest admission cycle. |
-| Oldest-ready | Choose the earliest admission cycle among eligible warps on every issue opportunity. |
-| Two-level | Choose round-robin within a limited active set. Move a warp waiting on a long-latency event to the pending set and fill its slot from the oldest eligible pending warp. Define the promotion trigger and active-set size with the implementation. |
-| Adaptive memory-aware | Use the outstanding memory queue occupancy to defer eligible memory-producing instructions above a pressure threshold when compute-only candidates are ready. Use oldest-ready within each class, and cap deferral using per-warp ready waiting time. Freeze thresholds and waiting rules before comparisons. |
+| RAW, WAW, control, structural | Warp-cycles sampled before arbitration. Each blocked warp contributes at most one reason, in that precedence order. Control covers drain and redirect. Structural covers an occupied execution unit. |
+| No-issue cycles | Cycles with at least one live warp after retirement in which the scheduler issues nothing. A policy can leave a ready pending warp unselected. |
+| Issued and retired | One event per dynamic warp instruction. The optional trace includes the stable warp ID and records retirement before issue within the same cycle. |
 
-M4 will specify the reconvergence token format, branch ordering and join points, and block barrier generations before implementing them. A cycle with zero issues can be valid while the machine awaits a known completion. Report deadlock if unfinished work remains with no eligible issue, enabled admission, or possible event that can advance the machine. A user-set cycle budget is a separate diagnostic.
+`simulate` uses M3 when `resident_warps_per_sm` is greater than one or `timing.scheduler` is explicitly supplied. Multi-warp runs default to `round_robin`. A single warp with no explicit scheduler uses the M2 serial baseline. The functional `run` command continues to accept one warp and rejects timing fields. See [multiwarp.json](../../configs/multiwarp.json) for a runnable profile.
+
+| Policy | M3 selection |
+| --- | --- |
+| `round_robin` | Scan from the slot after the last issue, wrap by stable warp ID, and choose the first eligible warp. Begin at warp zero. |
+| `greedy_then_oldest` | Reissue the last selected warp if eligible. Otherwise choose the earliest-admitted eligible warp with stable ID as the tie-breaker. |
+| `oldest_ready` | On each decision select the earliest-admitted eligible warp with stable ID as the tie-breaker. All admission cycles match in M3, so the smallest ready ID wins. |
+| `two_level` | Round-robin within an active set initialized to the first two warps. Visit active slots in ID order. Replace a halted or dependency/control-blocked active warp with the lowest-ID ready pending warp when one exists. Structural conflicts keep the affected warp active. |
+
+The two-warp multiply example produced the following results with the same program, warp count, and execution latencies. Each run retired eight warp instructions and ended with 42 in every lane's `r0`. Both warps fit in the two-level active set for this test.
+
+| Policy | Total cycles | No-issue cycles |
+| --- | ---: | ---: |
+| Round-robin | 12 | 3 |
+| Greedy-then-oldest | 10 | 1 |
+| Oldest-ready | 11 | 2 |
+| Two-level | 12 | 3 |
+
+The adaptive memory-aware policy follows the timed memory subsystem. Its draft rule defers memory-producing instructions above a queue-pressure threshold when compute candidates are ready, using oldest-ready selection within each class and a bounded deferral. M4 introduces divergence and block barriers. A cycle-budget fault is distinct from deadlock detection.

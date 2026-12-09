@@ -1,0 +1,11 @@
+{
+  "sm_count": 1,
+  "warp_size": 8,
+  "resident_warps_per_sm": 1,
+  "timing": {
+    "alu_latency": 1,
+    "multiply_latency": 4,
+    "control_latency": 1,
+    "cycle_limit": 100
+  }
+}

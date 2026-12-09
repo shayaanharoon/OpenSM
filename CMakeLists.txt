@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(OpenSM VERSION 0.1.0 LANGUAGES CXX)
+project(OpenSM VERSION 0.3.0 LANGUAGES CXX)
 
 option(OPENSM_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(OPENSM_ENABLE_CLANG_TIDY "Run clang-tidy during compilation" OFF)
@@ -7,7 +7,13 @@ option(OPENSM_ENABLE_CLANG_TIDY "Run clang-tidy during compilation" OFF)
 include(cmake/CompilerOptions.cmake)
 include(cmake/Dependencies.cmake)
 
-add_library(opensm_model STATIC src/isa/program.cpp src/core/functional.cpp src/core/config.cpp)
+add_library(opensm_model STATIC
+    src/isa/program.cpp
+    src/core/functional.cpp
+    src/core/config.cpp
+    src/core/cycle.cpp
+    src/scheduler/warp_scheduler.cpp
+)
 target_include_directories(opensm_model PUBLIC include)
 target_compile_features(opensm_model PUBLIC cxx_std_20)
 target_link_libraries(opensm_model PRIVATE nlohmann_json::nlohmann_json)
@@ -22,13 +28,16 @@ include(CTest)
 if(BUILD_TESTING)
     opensm_add_googletest()
     add_executable(opensm_tests tests/unit/program_test.cpp tests/unit/functional_test.cpp
-                    tests/unit/config_test.cpp)
+                    tests/unit/config_test.cpp tests/unit/cycle_test.cpp
+                    tests/unit/scheduler_test.cpp tests/unit/sm_test.cpp)
     target_link_libraries(opensm_tests PRIVATE opensm_model GTest::gtest_main)
     opensm_configure_target(opensm_tests)
     include(GoogleTest)
     gtest_discover_tests(opensm_tests DISCOVERY_MODE PRE_TEST)
 
-    foreach(case IN ITEMS default help version invalid run invalid_config missing_file)
+    foreach(case IN ITEMS
+            default help version invalid run invalid_config missing_file
+            simulate simulate_default timed_config_in_functional_mode simulate_multiwarp)
         add_test(
             NAME cli.${case}
             COMMAND "${CMAKE_COMMAND}"
