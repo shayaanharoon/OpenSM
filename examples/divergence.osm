@@ -1,0 +1,17 @@
+# Lanes 0 and 1 take the fall-through path. Lanes 2 and 3 take nested paths.
+LANEID r1
+MOVI r2, 2
+AND r3, r1, r2
+CMP p0, r3, r2
+BR p0, outer, done
+MOVI r0, 10
+BRA done
+outer: MOVI r2, 1
+AND r3, r1, r2
+CMP p1, r3, r2
+BR p1, high, done
+MOVI r0, 20
+BRA done
+high: MOVI r0, 30
+done: ADD r0, r0, r2
+HALT

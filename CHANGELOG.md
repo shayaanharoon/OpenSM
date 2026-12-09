@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0 — M5
+
+- Added timed word accesses, global coalescing, direct-mapped L1/L2, and serialized DRAM service.
+- Added banked block-shared memory, memory stall counters, and a cross-warp visibility test.
+
+## 0.4.0 — M4
+
+- Added lane IDs, annotated SIMT branches, masked writeback, and nested reconvergence.
+- Added block barrier generations, wait counters, and deadlock diagnostics.
+
 ## 0.3.0 — M3
 
 - Added multiple resident warps, integer and predicate scoreboards, and independent non-pipelined ALU, multiply, and control units.

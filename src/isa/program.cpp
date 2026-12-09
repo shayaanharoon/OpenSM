@@ -106,17 +106,23 @@ constexpr std::array mnemonics{
     Mnemonic{"SHL"sv, Opcode::shl, 3},     Mnemonic{"SHR"sv, Opcode::shr, 3},
     Mnemonic{"MOV"sv, Opcode::mov, 2},     Mnemonic{"MOVI"sv, Opcode::movi, 2},
     Mnemonic{"CMP"sv, Opcode::cmp, 3},     Mnemonic{"LOAD"sv, Opcode::load, 2},
-    Mnemonic{"STORE"sv, Opcode::store, 2}, Mnemonic{"BRA"sv, Opcode::bra, 1},
+    Mnemonic{"STORE"sv, Opcode::store, 2}, Mnemonic{"LDS"sv, Opcode::lds, 2},
+    Mnemonic{"STS"sv, Opcode::sts, 2},     Mnemonic{"BRA"sv, Opcode::bra, 1},
     Mnemonic{"BR"sv, Opcode::br, 2},       Mnemonic{"BAR"sv, Opcode::bar, 0},
-    Mnemonic{"HALT"sv, Opcode::halt, 0},
+    Mnemonic{"HALT"sv, Opcode::halt, 0},   Mnemonic{"LANEID"sv, Opcode::laneid, 1},
+};
+
+struct BranchLabels {
+    std::string_view target;
+    std::string_view join;
 };
 
 struct UnresolvedBranch {
     std::size_t index;
-    std::string_view label;
+    BranchLabels labels;
 };
 
-Instruction decode(std::string_view statement, std::size_t line, std::string_view &branch_label) {
+Instruction decode(std::string_view statement, std::size_t line, BranchLabels &branch_labels) {
     const auto split = statement.find_first_of(" \t");
     const auto name = statement.substr(0, split);
     const auto mnemonic = std::ranges::find(mnemonics, name, &Mnemonic::name);
@@ -126,9 +132,13 @@ Instruction decode(std::string_view statement, std::size_t line, std::string_vie
 
     auto trailing = split == std::string_view::npos ? std::string_view{} : statement.substr(split);
     std::array<std::string_view, 3> operands{};
-    for (std::size_t i = 0; i < mnemonic->operand_count; ++i) {
+    const auto operand_count =
+        mnemonic->opcode == Opcode::br && std::ranges::count(trailing, ',') == 2
+            ? 3u
+            : mnemonic->operand_count;
+    for (std::size_t i = 0; i < operand_count; ++i) {
         const auto comma = trailing.find(',');
-        const bool is_last = i + 1 == mnemonic->operand_count;
+        const bool is_last = i + 1 == operand_count;
         operands[i] = trim(trailing.substr(0, comma));
         if (operands[i].empty() || is_last != (comma == std::string_view::npos)) {
             invalid(line, "incorrect operand count or missing comma");
@@ -144,11 +154,11 @@ Instruction decode(std::string_view statement, std::size_t line, std::string_vie
         return reg_index(operands[i], RegisterKind::integer, line);
     };
     const auto pred = [&] { return reg_index(operands[0], RegisterKind::predicate, line); };
-    const auto record_target = [&](std::string_view label) {
+    const auto checked_label = [&](std::string_view label) {
         if (!identifier(label)) {
             invalid(line, "invalid branch label");
         }
-        branch_label = label;
+        return label;
     };
 
     const auto opcode = mnemonic->opcode;
@@ -166,17 +176,24 @@ Instruction decode(std::string_view statement, std::size_t line, std::string_vie
         return {opcode, line, Move{reg(0), reg(1)}};
     case Opcode::movi:
         return {opcode, line, Immediate{reg(0), immediate(operands[1], line)}};
+    case Opcode::laneid:
+        return {opcode, line, LaneId{reg(0)}};
     case Opcode::cmp:
         return {opcode, line, Compare{pred(), reg(1), reg(2)}};
     case Opcode::load:
+    case Opcode::lds:
         return {opcode, line, memory_operand(reg(0), operands[1], line)};
     case Opcode::store:
+    case Opcode::sts:
         return {opcode, line, memory_operand(reg(1), operands[0], line)};
     case Opcode::bra:
-        record_target(operands[0]);
+        branch_labels.target = checked_label(operands[0]);
         return {opcode, line, Branch{0}};
     case Opcode::br:
-        record_target(operands[1]);
+        branch_labels.target = checked_label(operands[1]);
+        if (operand_count == 3) {
+            branch_labels.join = checked_label(operands[2]);
+        }
         return {opcode, line, ConditionalBranch{pred(), 0}};
     case Opcode::bar:
     case Opcode::halt:
@@ -210,10 +227,10 @@ Program assemble(std::string_view source) {
             statement = trim(statement.substr(colon + 1));
         }
         if (!statement.empty()) {
-            std::string_view branch_label;
-            instructions.push_back(decode(statement, line, branch_label));
-            if (!branch_label.empty()) {
-                unresolved.push_back({instructions.size() - 1, branch_label});
+            BranchLabels branch_labels;
+            instructions.push_back(decode(statement, line, branch_labels));
+            if (!branch_labels.target.empty()) {
+                unresolved.push_back({instructions.size() - 1, branch_labels});
             }
         }
     }
@@ -221,17 +238,29 @@ Program assemble(std::string_view source) {
     if (instructions.empty()) {
         invalid(1, "empty program");
     }
-    for (const auto &[index, label] : unresolved) {
+    for (const auto &[index, branch_labels] : unresolved) {
         auto &instruction = instructions[index];
-        const auto target = labels.find(label);
-        if (target == labels.end() || target->second == instructions.size()) {
-            invalid(instruction.line,
-                    "branch label does not name an instruction: '" + std::string{label} + "'");
-        }
+        const auto resolve = [&](std::string_view label) {
+            const auto target = labels.find(label);
+            if (target == labels.end() || target->second == instructions.size()) {
+                invalid(instruction.line,
+                        "branch label does not name an instruction: '" + std::string{label} + "'");
+            }
+            return target->second;
+        };
+        const auto target = resolve(branch_labels.target);
         if (auto *branch = std::get_if<Branch>(&instruction.operands)) {
-            branch->target = target->second;
+            branch->target = target;
         } else {
-            std::get<ConditionalBranch>(instruction.operands).target = target->second;
+            auto &conditional = std::get<ConditionalBranch>(instruction.operands);
+            conditional.target = target;
+            if (!branch_labels.join.empty()) {
+                const auto join = resolve(branch_labels.join);
+                if (target <= index || join < target) {
+                    invalid(instruction.line, "annotated BR requires branch PC < target <= join");
+                }
+                conditional.join = join;
+            }
         }
     }
     return Program{std::move(instructions)};

@@ -1,12 +1,76 @@
-# Draft memory and counters specification
+# Memory and counters specification
 
 M2 implements total cycles, issued and retired instructions, and in-flight stall cycles. The last metric counts cycles where the single pending slot stays occupied after writeback, so it has no per-register dependency attribution. The [M2 timing design](timing-and-scheduling.md) specifies these counters and trace order.
 
 M3 adds per-warp stall reasons and SM no-issue cycles. RAW and WAW are dependency stalls. Control covers drain and redirect, and structural covers unavailable units. These warp-cycle counts may exceed the total SM cycles. See the [M3 sampling rules](timing-and-scheduling.md#m3-resident-warps-and-scoreboarding).
 
-The M1 reference uses flat, byte-addressed global memory and no timing. M5 adds timed paths for global accesses and defines a distinct block-scoped shared address space. Only active lanes generate requests. A global coalescer groups lane requests by aligned segment within a warp instruction, records byte coverage, and emits transactions in increasing segment-address order. The segment size, cache-line size, and access granularity will be explicit so validation can attribute transaction changes to the correct level.
+## M5 timed memory
 
-The planned global path is per-SM L1, shared L2, then DRAM. Cache capacity, line size, associativity, service latency, allocation/write policy, and queue capacity belong to the configuration and the experiment manifest. DRAM starts as a deterministic bounded service model with explicit latency and bytes per cycle. Shared requests use a separate word-interleaved bank model. The service duration depends on how many distinct words target each bank; broadcast behavior and store conflicts will be specified with the implementation. Define ordering and visibility explicitly before testing conflicting accesses, barriers, and multi-SM workloads.
+The scheduled SM has one serialized memory port spanning global and shared accesses.
+An instruction waits for older work from its warp to retire before entering the port.
+That warp waits until memory retires, while other warps can issue to available compute
+units. The port becomes reusable in the retirement cycle. A load captures the most
+recent retired store's value, and a store updates backing bytes at retirement. Across
+warps, the port's arbitration order determines memory order. BAR provides a block-wide
+point after each participating warp's earlier memory effects have retired.
+
+Only active lanes supply addresses. The engine validates all active words before
+starting the access. Words are four bytes, aligned and little-endian. Address addition
+is checked against the unsigned 32-bit range and the allocated region. Several lanes
+may load the same word. Two active stores to the same word in one instruction fault
+before either writes. The C++ API accepts a caller-owned BlockMemory. The CLI starts
+each run with 64 KiB of global and 4 KiB of shared memory, both zeroed.
+
+### Global memory
+
+LOAD and STORE group active lanes by aligned cache line and service the lines in
+ascending address order. Each line contributes one transaction, including when
+several lanes access identical addresses. Global memory is backed by a single byte
+array. L1 and L2 model tags and timing and are cold at each new simulation.
+
+A read probes L1, then L2 on an L1 miss. An L2 miss reads one line from DRAM. An L1
+miss installs the tag in both caches. Each write probes both caches and writes through
+to DRAM, transferring only the bytes covered by its coalesced transaction. Writes
+leave cache tags unchanged. Both caches are direct-mapped. DRAM service comprises
+the fixed DRAM latency plus the ceiling of transferred bytes divided by bytes per cycle.
+Different lines of the same instruction are serviced serially, so their latencies add.
+
+### Shared memory
+
+LDS and STS use block-shared storage. Address word index modulo the configured bank
+count selects the bank. A bank services one distinct word per cycle and can broadcast
+identical loads. Latency is the base shared latency plus the largest number of distinct
+words assigned to any bank minus one. Shared accesses leave the global hierarchy untouched.
+
+| Memory setting | Default |
+| --- | ---: |
+| line_bytes | 32 |
+| l1_lines | 32 |
+| l2_lines | 128 |
+| l1_latency | 2 |
+| l2_latency | 8 |
+| dram_latency | 40 |
+| dram_bytes_per_cycle | 16 |
+| shared_banks | 8 |
+| shared_latency | 1 |
+
+Set the top-level memory object in a simulation profile to enable this path. Omitted
+fields use the defaults. Line size accepts powers of two from 4 to 4096 bytes.
+Cache sizes accept 1–4096 lines, shared bank counts accept 1–64, and latency and bandwidth
+values are positive 32-bit integers. See [memory.json](../../configs/memory.json)
+and [memory_roundtrip.osm](../../examples/memory_roundtrip.osm). The example
+retired 10 warp instructions in 116 cycles. It generated three global
+transactions, read 32 DRAM bytes, wrote 32 DRAM bytes, and recorded two shared bank
+conflict cycles. Every lane ended with 42.
+
+The model reports issued memory instructions, coalesced transactions, L1 and L2 probes,
+DRAM bytes in each direction, shared bank conflict cycles, and memory-blocked warp-cycles.
+A warp is memory-blocked while its own operation occupies the port or another operation
+prevents its next memory instruction from issuing. Multi-SM DRAM arbitration and
+contention belong to M6. M5 has one outstanding memory instruction and models DRAM as fixed
+latency plus transfer time.
+
+## Metrics and planned exports
 
 | Metric | Proposed definition |
 | --- | --- |

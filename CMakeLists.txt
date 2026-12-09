@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(OpenSM VERSION 0.3.0 LANGUAGES CXX)
+project(OpenSM VERSION 0.5.0 LANGUAGES CXX)
 
 option(OPENSM_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(OPENSM_ENABLE_CLANG_TIDY "Run clang-tidy during compilation" OFF)
@@ -12,6 +12,7 @@ add_library(opensm_model STATIC
     src/core/functional.cpp
     src/core/config.cpp
     src/core/cycle.cpp
+    src/core/timed_memory.cpp
     src/scheduler/warp_scheduler.cpp
 )
 target_include_directories(opensm_model PUBLIC include)
@@ -29,7 +30,8 @@ if(BUILD_TESTING)
     opensm_add_googletest()
     add_executable(opensm_tests tests/unit/program_test.cpp tests/unit/functional_test.cpp
                     tests/unit/config_test.cpp tests/unit/cycle_test.cpp
-                    tests/unit/scheduler_test.cpp tests/unit/sm_test.cpp)
+                    tests/unit/scheduler_test.cpp tests/unit/sm_test.cpp tests/unit/control_test.cpp
+                    tests/unit/memory_test.cpp)
     target_link_libraries(opensm_tests PRIVATE opensm_model GTest::gtest_main)
     opensm_configure_target(opensm_tests)
     include(GoogleTest)
@@ -37,7 +39,8 @@ if(BUILD_TESTING)
 
     foreach(case IN ITEMS
             default help version invalid run invalid_config missing_file
-            simulate simulate_default timed_config_in_functional_mode simulate_multiwarp)
+            simulate simulate_default timed_config_in_functional_mode simulate_multiwarp
+            simulate_divergence simulate_memory)
         add_test(
             NAME cli.${case}
             COMMAND "${CMAKE_COMMAND}"

@@ -36,7 +36,7 @@ An issue-time fault preserves previously retired state. Reaching the cycle budge
 | Multiply | MUL | 3 |
 | Control | BRA, BR, HALT | 1 |
 
-LOAD, STORE, and BAR fault if fetched in the timed path. LOAD and STORE remain available through the functional reference. Divergent control flow and barriers are planned for M4. Timed memory service is planned for M5.
+The M2 serial baseline accepts integer operations and uniform control flow. The scheduled path implements [SIMT control and barriers](#m4-simt-control-and-block-barriers) and [timed memory](memory-and-counters.md).
 
 The launch fields are the same as for the [M1 functional reference](functional-reference.md). `simulate` additionally accepts an optional `timing` object with `alu_latency`, `multiply_latency`, `control_latency`, and `cycle_limit`. Omitted values use the defaults above and a limit of 1,000,000 cycles. All values are positive integers. Latencies fit in 32 bits and the cycle limit in 64 bits. See [timed.json](../../configs/timed.json) for an example with four-cycle multiplication.
 
@@ -98,4 +98,39 @@ The two-warp multiply example produced the following results with the same progr
 | Oldest-ready | 11 | 2 |
 | Two-level | 12 | 3 |
 
-The adaptive memory-aware policy follows the timed memory subsystem. Its draft rule defers memory-producing instructions above a queue-pressure threshold when compute candidates are ready, using oldest-ready selection within each class and a bounded deferral. M4 introduces divergence and block barriers. A cycle-budget fault is distinct from deadlock detection.
+The adaptive memory-aware policy is planned with the research experiments. Its draft rule defers memory-producing instructions above a queue-pressure threshold when compute candidates are ready, using oldest-ready selection within each class and a bounded deferral. M4 implements the control flow and barriers below. A cycle-budget fault is distinct from deadlock detection.
+
+
+## M4 SIMT control and block barriers
+
+An annotated branch BR pN, target, join may split its current active mask. For a
+nonuniform predicate, push the parent mask, the join PC, and the deferred fall-through
+mask. Execute the taken mask first. Drain that path at the join before resuming the
+deferred mask. After the deferred path drains at the same join, restore the parent
+mask and issue the join instruction once. A nested join can equal its parent's join.
+All register and predicate updates are masked. LANEID returns the physical
+zero-based lane index, including on a partial mask.
+
+The annotation requires a forward target no later than the forward join. While a
+frame is active, control flow must stay between its fall-through PC and join,
+inclusive. A nested split must specify a join within its parent. A plain BR continues to
+require a uniform predicate within the current mask. A partial path cannot issue
+BAR or HALT. The scheduler handles a draining join as a control stall. The trace
+prints a decimal bitmask for partial issues and retirements, with lane zero at bit
+zero. A missing mask denotes full warp participation.
+
+All resident warps form one block. A fully reconverged BAR arrives at retirement and
+waits at the following PC. All launch participants must reach the same static BAR
+for each generation. The last arrival releases the generation before the same
+cycle's issue decision. Different BAR PCs within one generation are a deadlock
+error. If every remaining warp waits and a participant halted without arriving, the
+engine reports barrier deadlock. A warp running indefinitely can instead exhaust
+the cycle budget. Barrier warp-cycles count waiting warps after retirement and
+release. On a fault, lane state retains the committed prefix. A new API invocation
+starts with empty control stacks and barrier state and cannot resume an interrupted
+SIMT region.
+
+An annotated branch or BAR selects scheduled execution in the CLI even with one
+warp. Use the [divergence example](../../examples/divergence.osm) with
+[divergence.json](../../configs/divergence.json) to see nested paths with a shared
+join.

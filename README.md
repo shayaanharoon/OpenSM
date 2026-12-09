@@ -4,7 +4,7 @@ OpenSM is an open-source, configurable cycle-level SIMT GPU architecture simulat
 
 ## Status
 
-M3 adds up to eight resident warps on one SM, scoreboard-based readiness, and four warp scheduling policies. The M2 serial timing baseline remains available alongside M3. The independent M1 functional reference executes integer instructions, uniform branches, and flat global memory. Timed memory, divergence, and barriers are later milestones.
+M5 adds a serialized timed memory port, global coalescing, L1/L2 timing, DRAM bandwidth, and block-shared banks. The scheduled SM also supports M4 masked divergence, nested reconvergence, and block-wide barriers. The M2 serial timing baseline remains available alongside M3. The independent M1 functional reference executes integer instructions, uniform branches, and flat global memory. The scheduled engine also supports four warp scheduling policies.
 
 ## Architecture
 
@@ -13,7 +13,7 @@ flowchart LR
     A["Assembly parser"] --> P["Decoded program"]
     P --> F["Functional reference"]
     P --> T["Cycle engine"]
-    T -.-> M["Planned memory hierarchy"]
+    T --> M["Timed global and shared memory"]
     T --> S["Counters and traces"]
 ```
 
@@ -34,6 +34,10 @@ On Linux or WSL2, run `./build/opensm run examples/sum.osm --config configs/mini
 For cycle timing, run `./build/opensm simulate examples/timed_multiply.osm --trace` on Linux or WSL2. With the Visual Studio generator, run `.\build\Debug\opensm.exe simulate examples/timed_multiply.osm --trace`. The default run processes seven cycles. Add `--config configs/timed.json` to use four-cycle multiplication and compare the resulting eight-cycle run.
 
 Run `opensm simulate examples/timed_multiply.osm --config configs/multiwarp.json --trace` using the built executable to see two warps compete for the shared multiplier. The trace identifies the warp on each issue and retirement event. Change `timing.scheduler` to compare the four M3 policies.
+
+For nested divergence, run `opensm simulate examples/divergence.osm --config configs/divergence.json --trace`.
+
+For timed global and shared memory, run `opensm simulate examples/memory_roundtrip.osm --config configs/memory.json`. See the [memory design](docs/design/memory-and-counters.md) for timing and counters.
 
 See the [ISA specification](docs/isa/specification.md) for assembly syntax, the [functional reference design](docs/design/functional-reference.md) for the configuration and execution contract, and [contributing](CONTRIBUTING.md) for offline builds, clang-format, clang-tidy, and sanitizers.
 

@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <variant>
@@ -24,9 +25,12 @@ enum class Opcode : std::uint8_t {
     shr,
     mov,
     movi,
+    laneid,
     cmp,
     load,
     store,
+    lds,
+    sts,
     bra,
     br,
     bar,
@@ -43,6 +47,9 @@ struct Immediate {
     std::size_t destination;
     std::uint32_t value;
 };
+struct LaneId {
+    std::size_t destination;
+};
 struct Compare {
     std::size_t predicate, left, right;
 };
@@ -55,10 +62,11 @@ struct Branch {
 };
 struct ConditionalBranch {
     std::size_t predicate, target;
+    std::optional<std::size_t> join{};
 };
 
-using Operands = std::variant<std::monostate, Binary, Move, Immediate, Compare, Memory, Branch,
-                              ConditionalBranch>;
+using Operands = std::variant<std::monostate, Binary, Move, Immediate, LaneId, Compare, Memory,
+                              Branch, ConditionalBranch>;
 
 struct Instruction {
     Opcode opcode;

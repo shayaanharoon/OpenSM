@@ -13,7 +13,7 @@
 | M2 | Exact issue and retirement cycles, configurable ALU/multiply/control latency, in-flight stalls, bounded loops, trace invariance, and differential final state over every timed opcode |
 | M3 | Exact RAW, WAW, control and structural stalls, predicate hazards, deterministic per-warp issue and retirement, and final-state comparison for every policy |
 | M4 | Uniform and divergent paths, nested reconvergence, masked writes, barrier arrival and generation, deadlock versus long-latency progress |
-| M5 | Coalescing, shared bank conflicts, cache hit/miss and replacement, memory consistency litmus tests, DRAM service/queue pressure |
+| M5 | Coalescing, shared bank conflicts, cache hit/miss and replacement, cross-warp visibility at a barrier, exact DRAM service, and masked access |
 | M6–M8 | Block placement and completion, multi-SM contention, workload outputs, repeatable experiments, export validation, external comparisons |
 
 Keep timing fixtures small enough to annotate each cycle. Put independent expectations in the test data or test comments and record intermediate events for diagnosis. For differential tests, compare active lane register and predicate state plus defined memory outputs. Avoid racy programs until the memory model assigns defined outcomes. Use fixed seeds for generated test cases and report seeds when a failure occurs.

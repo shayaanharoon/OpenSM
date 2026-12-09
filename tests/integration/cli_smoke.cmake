@@ -98,6 +98,27 @@ elseif(CASE STREQUAL "simulate_multiwarp")
             string(APPEND expected_stdout "lane ${lane} r0 = 42\n")
         endforeach()
     endforeach()
+elseif(CASE STREQUAL "simulate_divergence")
+    set(args simulate "${PROJECT_ROOT}/examples/divergence.osm"
+             --config "${PROJECT_ROOT}/configs/divergence.json")
+    string(CONCAT expected_stdout
+        "Simulated cycles: 17\nIssued warp instructions: 16\nRetired warp instructions: 16\n"
+        "No-issue cycles: 0\nRAW warp-cycles: 0\nWAW warp-cycles: 0\n"
+        "Control warp-cycles: 0\nStructural warp-cycles: 0\n"
+        "lane 0 r0 = 12\nlane 1 r0 = 12\nlane 2 r0 = 21\nlane 3 r0 = 31\n")
+elseif(CASE STREQUAL "simulate_memory")
+    set(args simulate "${PROJECT_ROOT}/examples/memory_roundtrip.osm"
+             --config "${PROJECT_ROOT}/configs/memory.json")
+    string(CONCAT expected_stdout
+        "Simulated cycles: 116\nIssued warp instructions: 10\nRetired warp instructions: 10\n"
+        "No-issue cycles: 105\nRAW warp-cycles: 0\nWAW warp-cycles: 0\n"
+        "Control warp-cycles: 0\nStructural warp-cycles: 0\nMemory warp-cycles: 105\n"
+        "Global instructions: 3\nGlobal transactions: 3\nL1 hits: 1\nL1 misses: 2\n"
+        "L2 hits: 0\nL2 misses: 2\nDRAM read bytes: 32\nDRAM write bytes: 32\n"
+        "Shared instructions: 2\nShared conflict cycles: 2\n")
+    foreach(lane RANGE 0 7)
+        string(APPEND expected_stdout "lane ${lane} r0 = 42\n")
+    endforeach()
 else()
     message(FATAL_ERROR "Unknown test case: ${CASE}")
 endif()

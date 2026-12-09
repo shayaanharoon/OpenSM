@@ -1,0 +1,11 @@
+# Eight distinct words coalesce into one global line.
+LANEID r1
+ADD r1, r1, r1
+ADD r1, r1, r1
+MOVI r2, 42
+STORE [r1], r2
+LOAD r0, [r1]
+LOAD r0, [r1]
+STS [r1], r0
+LDS r0, [r1]
+HALT

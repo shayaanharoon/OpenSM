@@ -3,6 +3,7 @@
 #include "opensm/core/functional.hpp"
 #include "opensm/isa/program.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <exception>
 #include <fstream>
@@ -12,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -71,6 +73,10 @@ void print_timing(const opensm::CycleResult &result, bool scheduled) {
                   << "WAW warp-cycles: " << stalls.waw << '\n'
                   << "Control warp-cycles: " << stalls.control << '\n'
                   << "Structural warp-cycles: " << stalls.structural << '\n';
+        if (result.barrier_releases != 0 || stalls.barrier != 0) {
+            std::cout << "Barrier warp-cycles: " << stalls.barrier << '\n'
+                      << "Barrier releases: " << result.barrier_releases << '\n';
+        }
     } else {
         std::cout << "In-flight stall cycles: " << result.in_flight_stalls << '\n';
     }
@@ -81,8 +87,27 @@ void print_timing(const opensm::CycleResult &result, bool scheduled) {
         if (scheduled) {
             std::cout << " warp " << event.warp;
         }
-        std::cout << " pc " << event.pc << '\n';
+        std::cout << " pc " << event.pc;
+        if (event.partial_mask != 0) {
+            std::cout << " mask " << event.partial_mask;
+        }
+        std::cout << '\n';
     }
+}
+
+void print_memory(const opensm::CycleResult &result) {
+    const auto &memory = result.memory;
+    std::cout << "Memory warp-cycles: " << result.scheduler_stalls.memory << '\n'
+              << "Global instructions: " << memory.global_instructions << '\n'
+              << "Global transactions: " << memory.global_transactions << '\n'
+              << "L1 hits: " << memory.l1_hits << '\n'
+              << "L1 misses: " << memory.l1_misses << '\n'
+              << "L2 hits: " << memory.l2_hits << '\n'
+              << "L2 misses: " << memory.l2_misses << '\n'
+              << "DRAM read bytes: " << memory.dram_read_bytes << '\n'
+              << "DRAM write bytes: " << memory.dram_write_bytes << '\n'
+              << "Shared instructions: " << memory.shared_instructions << '\n'
+              << "Shared conflict cycles: " << memory.shared_conflict_cycles << '\n';
 }
 
 int execute(const Invocation &invocation) {
@@ -102,10 +127,25 @@ int execute(const Invocation &invocation) {
     }
     if (invocation.mode == Mode::timed) {
         config.timing.trace = invocation.trace;
-        const bool scheduled = warps.size() > 1 || config.timing.scheduler.has_value();
-        const auto result = scheduled ? opensm::run_sm(program, warps, config.timing)
-                                      : opensm::run_cycle(program, warps.front(), config.timing);
+        const bool block_control = std::ranges::any_of(program.instructions(), [](const auto &ins) {
+            const auto *branch = std::get_if<opensm::isa::ConditionalBranch>(&ins.operands);
+            return ins.opcode == opensm::isa::Opcode::bar || (branch && branch->join);
+        });
+        const bool scheduled = warps.size() > 1 || config.timing.scheduler.has_value() ||
+                               block_control || config.memory.has_value();
+        std::optional<opensm::BlockMemory> memory;
+        if (config.memory) {
+            memory.emplace(
+                opensm::BlockMemory{std::vector<std::uint8_t>(opensm::cli_global_memory_bytes),
+                                    std::vector<std::uint8_t>(4096), *config.memory});
+        }
+        const auto result =
+            scheduled ? opensm::run_sm(program, warps, config.timing, memory ? &*memory : nullptr)
+                      : opensm::run_cycle(program, warps.front(), config.timing);
         print_timing(result, scheduled);
+        if (memory) {
+            print_memory(result);
+        }
     } else {
         auto &warp = warps.front();
         warp.global_memory.resize(opensm::cli_global_memory_bytes);

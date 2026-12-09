@@ -1,4 +1,5 @@
 #include "opensm/core/cycle.hpp"
+#include "timed_memory.hpp"
 
 #include <algorithm>
 #include <array>
@@ -10,12 +11,31 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 
 namespace opensm {
 namespace {
 
 using isa::Opcode;
+using LaneMask = std::uint32_t;
+
+LaneMask full_mask(const WarpState &warp) { return (LaneMask{1} << warp.lanes.size()) - 1; }
+
+bool lane_active(LaneMask mask, std::size_t lane) { return (mask & (LaneMask{1} << lane)) != 0; }
+
+struct ReconvergenceFrame {
+    std::size_t entry;
+    std::size_t join;
+    LaneMask parent;
+    LaneMask deferred;
+};
+
+struct IssueContext {
+    std::size_t pc;
+    LaneMask mask;
+    bool scheduled = false;
+};
 
 template <typename Value> struct LaneWriteback {
     std::size_t destination;
@@ -26,9 +46,14 @@ using RegisterWriteback = LaneWriteback<std::uint32_t>;
 using PredicateWriteback = LaneWriteback<bool>;
 
 struct PendingInstruction {
-    std::uint32_t cycles_remaining;
+    std::uint64_t cycles_remaining;
     std::size_t next_pc;
     bool halts_warp{};
+    bool barrier{};
+    LaneMask mask{};
+    std::optional<ReconvergenceFrame> split{};
+    LaneMask taken{};
+    std::optional<detail::MemoryAccess> memory{};
     std::variant<std::monostate, RegisterWriteback, PredicateWriteback> writeback{};
 };
 
@@ -67,6 +92,7 @@ std::uint32_t latency_for(Opcode opcode, const CycleLatencies &latency) {
     case Opcode::bra:
     case Opcode::br:
     case Opcode::halt:
+    case Opcode::bar:
         return latency.control;
     default:
         return latency.alu;
@@ -74,8 +100,9 @@ std::uint32_t latency_for(Opcode opcode, const CycleLatencies &latency) {
 }
 
 PendingInstruction issue(const isa::Instruction &instruction, const WarpState &state,
-                         const CycleLatencies &latency, std::size_t pc) {
-    PendingInstruction pending{latency_for(instruction.opcode, latency), pc + 1};
+                         const CycleLatencies &latency, IssueContext context) {
+    PendingInstruction pending{latency_for(instruction.opcode, latency), context.pc + 1};
+    pending.mask = context.mask;
     switch (instruction.opcode) {
     case Opcode::add:
     case Opcode::sub:
@@ -111,6 +138,15 @@ PendingInstruction issue(const isa::Instruction &instruction, const WarpState &s
         pending.writeback = writeback;
         break;
     }
+    case Opcode::laneid: {
+        const auto destination = std::get<isa::LaneId>(instruction.operands).destination;
+        RegisterWriteback writeback{destination};
+        for (std::size_t lane = 0; lane < state.lanes.size(); ++lane) {
+            writeback.values[lane] = static_cast<std::uint32_t>(lane);
+        }
+        pending.writeback = writeback;
+        break;
+    }
     case Opcode::cmp: {
         const auto [predicate, left, right] = std::get<isa::Compare>(instruction.operands);
         PredicateWriteback writeback{predicate};
@@ -125,24 +161,43 @@ PendingInstruction issue(const isa::Instruction &instruction, const WarpState &s
         pending.next_pc = std::get<isa::Branch>(instruction.operands).target;
         break;
     case Opcode::br: {
-        const auto [predicate, target] = std::get<isa::ConditionalBranch>(instruction.operands);
-        const auto taken = std::ranges::count_if(
-            state.lanes, [predicate](const LaneState &lane) { return lane.predicates[predicate]; });
-        if (taken != 0 && taken != std::ssize(state.lanes)) {
-            issue_fault(instruction, "divergent branches are unsupported in timed execution");
+        const auto &branch = std::get<isa::ConditionalBranch>(instruction.operands);
+        LaneMask taken{};
+        for (std::size_t lane = 0; lane < state.lanes.size(); ++lane) {
+            if (lane_active(context.mask, lane) && state.lanes[lane].predicates[branch.predicate]) {
+                taken |= LaneMask{1} << lane;
+            }
         }
-        if (taken != 0) {
-            pending.next_pc = target;
+        if (taken == 0) {
+            break;
         }
+        if (taken != context.mask) {
+            if (!context.scheduled || !branch.join) {
+                issue_fault(instruction,
+                            "divergent BR requires an explicit join and scheduled execution");
+            }
+            if (branch.target != context.pc + 1) {
+                pending.split = ReconvergenceFrame{context.pc + 1, *branch.join, context.mask,
+                                                   context.mask & ~taken};
+                pending.taken = taken;
+            }
+        }
+        pending.next_pc = branch.target;
         break;
     }
     case Opcode::load:
     case Opcode::store:
-        issue_fault(instruction, "timed LOAD and STORE are unsupported");
+    case Opcode::lds:
+    case Opcode::sts:
+        issue_fault(instruction, "memory operations require configured timed memory");
     case Opcode::bar:
-        issue_fault(instruction, "timed BAR is unsupported");
+        if (!context.scheduled) {
+            issue_fault(instruction, "BAR requires scheduled execution");
+        }
+        pending.barrier = true;
+        break;
     case Opcode::halt:
-        pending.next_pc = pc;
+        pending.next_pc = context.pc;
         pending.halts_warp = true;
         break;
     }
@@ -152,11 +207,15 @@ PendingInstruction issue(const isa::Instruction &instruction, const WarpState &s
 void retire(const PendingInstruction &pending, WarpState &state) {
     if (const auto *registers = std::get_if<RegisterWriteback>(&pending.writeback)) {
         for (std::size_t lane = 0; lane < state.lanes.size(); ++lane) {
-            state.lanes[lane].registers[registers->destination] = registers->values[lane];
+            if (lane_active(pending.mask, lane)) {
+                state.lanes[lane].registers[registers->destination] = registers->values[lane];
+            }
         }
     } else if (const auto *predicates = std::get_if<PredicateWriteback>(&pending.writeback)) {
         for (std::size_t lane = 0; lane < state.lanes.size(); ++lane) {
-            state.lanes[lane].predicates[predicates->destination] = predicates->values[lane];
+            if (lane_active(pending.mask, lane)) {
+                state.lanes[lane].predicates[predicates->destination] = predicates->values[lane];
+            }
         }
     }
 
@@ -165,7 +224,7 @@ void retire(const PendingInstruction &pending, WarpState &state) {
     ++state.instructions_executed;
 }
 
-enum class Unit : std::uint8_t { alu, multiply, control };
+enum class Unit : std::uint8_t { alu, multiply, control, memory };
 
 using RegisterMask = std::bitset<isa::register_count + isa::predicate_count>;
 
@@ -174,7 +233,8 @@ struct RegisterAccess {
     RegisterMask writes;
 };
 
-RegisterAccess register_access(const isa::Operands &operands) {
+RegisterAccess register_access(const isa::Instruction &instruction) {
+    const auto &operands = instruction.operands;
     RegisterAccess access;
     if (const auto *binary = std::get_if<isa::Binary>(&operands)) {
         access.reads.set(binary->left);
@@ -185,12 +245,21 @@ RegisterAccess register_access(const isa::Operands &operands) {
         access.writes.set(move->destination);
     } else if (const auto *immediate = std::get_if<isa::Immediate>(&operands)) {
         access.writes.set(immediate->destination);
+    } else if (const auto *lane = std::get_if<isa::LaneId>(&operands)) {
+        access.writes.set(lane->destination);
     } else if (const auto *compare = std::get_if<isa::Compare>(&operands)) {
         access.reads.set(compare->left);
         access.reads.set(compare->right);
         access.writes.set(isa::register_count + compare->predicate);
     } else if (const auto *branch = std::get_if<isa::ConditionalBranch>(&operands)) {
         access.reads.set(isa::register_count + branch->predicate);
+    } else if (const auto *memory = std::get_if<isa::Memory>(&operands)) {
+        access.reads.set(memory->base);
+        if (instruction.opcode == Opcode::store || instruction.opcode == Opcode::sts) {
+            access.reads.set(memory->reg);
+        } else {
+            access.writes.set(memory->reg);
+        }
     }
     return access;
 }
@@ -203,9 +272,12 @@ Unit execution_unit(Opcode opcode) {
     case Opcode::br:
     case Opcode::halt:
     case Opcode::bar:
+        return Unit::control;
     case Opcode::load:
     case Opcode::store:
-        return Unit::control;
+    case Opcode::lds:
+    case Opcode::sts:
+        return Unit::memory;
     default:
         return Unit::alu;
     }
@@ -213,7 +285,7 @@ Unit execution_unit(Opcode opcode) {
 
 struct FlightTiming {
     std::uint64_t issued{};
-    std::uint32_t latency{};
+    std::uint64_t latency{};
 
     bool completed(std::uint64_t cycle) const { return cycle - issued >= latency; }
 };
@@ -229,6 +301,69 @@ struct ResidentWarp {
     std::size_t fetch_pc{};
     std::deque<WarpOperation> operations;
     RegisterMask reserved;
+    LaneMask mask{};
+    std::vector<ReconvergenceFrame> paths;
+    bool waiting_at_barrier{};
+};
+
+void validate_path(const isa::Instruction &instruction, const PendingInstruction &effects,
+                   const ResidentWarp &resident) {
+    if (resident.paths.empty()) {
+        return;
+    }
+    const auto &frame = resident.paths.back();
+    if (effects.barrier || effects.halts_warp) {
+        issue_fault(instruction, "BAR and HALT require all warp lanes to reconverge");
+    }
+    if (effects.next_pc < frame.entry || effects.next_pc > frame.join ||
+        (effects.split && effects.split->join > frame.join)) {
+        issue_fault(instruction, "control flow leaves its divergent region before reconvergence");
+    }
+}
+
+void advance_paths(ResidentWarp &resident, WarpState &warp) {
+    while (resident.operations.empty() && !resident.paths.empty() &&
+           resident.fetch_pc == resident.paths.back().join) {
+        auto &frame = resident.paths.back();
+        if (frame.deferred != 0) {
+            resident.mask = std::exchange(frame.deferred, 0);
+            resident.fetch_pc = frame.entry;
+            warp.pc = resident.fetch_pc;
+            return;
+        }
+        resident.mask = frame.parent;
+        resident.paths.pop_back();
+    }
+}
+
+LaneMask trace_mask(const ResidentWarp &resident, const WarpState &warp) {
+    return resident.mask == full_mask(warp) ? 0 : resident.mask;
+}
+
+struct BlockBarrier {
+    std::optional<std::size_t> pc;
+    std::size_t arrivals{};
+
+    void arrive(ResidentWarp &resident, const WarpState &warp) {
+        if (pc && *pc != warp.pc) {
+            throw std::runtime_error("block barrier deadlock: mismatched BAR instructions");
+        }
+        pc = warp.pc;
+        ++arrivals;
+        resident.waiting_at_barrier = true;
+    }
+
+    bool release(std::span<ResidentWarp> residents) {
+        if (arrivals != residents.size()) {
+            return false;
+        }
+        for (auto &resident : residents) {
+            resident.waiting_at_barrier = false;
+        }
+        pc.reset();
+        arrivals = 0;
+        return true;
+    }
 };
 
 struct Candidate {
@@ -236,7 +371,9 @@ struct Candidate {
     Unit unit = Unit::control;
 };
 
-using UnitTimings = std::array<FlightTiming, 3>;
+using UnitTimings = std::array<FlightTiming, 4>;
+
+bool drains_warp(Unit unit) { return unit == Unit::control || unit == Unit::memory; }
 
 std::size_t unit_index(Unit unit) { return static_cast<std::size_t>(unit); }
 
@@ -245,6 +382,12 @@ WarpReadiness readiness_for(const Candidate &candidate, const ResidentWarp &warp
     if (halted) {
         return WarpReadiness::halted;
     }
+    if (warp.waiting_at_barrier) {
+        return WarpReadiness::barrier;
+    }
+    if (!warp.operations.empty() && warp.operations.back().effects.memory) {
+        return WarpReadiness::memory;
+    }
     if ((candidate.access.reads & warp.reserved).any()) {
         return WarpReadiness::raw;
     }
@@ -252,11 +395,12 @@ WarpReadiness readiness_for(const Candidate &candidate, const ResidentWarp &warp
         return WarpReadiness::waw;
     }
     if (!warp.operations.empty() &&
-        (candidate.unit == Unit::control || warp.operations.back().control)) {
+        (drains_warp(candidate.unit) || warp.operations.back().control ||
+         (!warp.paths.empty() && warp.fetch_pc == warp.paths.back().join))) {
         return WarpReadiness::control;
     }
     if (!units[unit_index(candidate.unit)].completed(cycle)) {
-        return WarpReadiness::structural;
+        return candidate.unit == Unit::memory ? WarpReadiness::memory : WarpReadiness::structural;
     }
     return WarpReadiness::ready;
 }
@@ -274,6 +418,12 @@ void count_stall(SchedulerStalls &stalls, WarpReadiness readiness) {
         break;
     case WarpReadiness::structural:
         ++stalls.structural;
+        break;
+    case WarpReadiness::barrier:
+        ++stalls.barrier;
+        break;
+    case WarpReadiness::memory:
+        ++stalls.memory;
         break;
     default:
         break;
@@ -351,7 +501,8 @@ CycleResult run_cycle(const isa::Program &program, WarpState &state, CycleOption
         if (state.instructions_executed == std::numeric_limits<std::size_t>::max()) {
             throw std::runtime_error("architectural instruction count exhausted");
         }
-        pending = issue(instructions[state.pc], state, options.latency, state.pc);
+        pending =
+            issue(instructions[state.pc], state, options.latency, {state.pc, full_mask(state)});
         ++result.issued;
         record(CycleEventKind::issue);
     }
@@ -362,7 +513,8 @@ CycleResult run_cycle(const isa::Program &program, WarpState &state, CycleOption
     return result;
 }
 
-CycleResult run_sm(const isa::Program &program, std::span<WarpState> warps, CycleOptions options) {
+CycleResult run_sm(const isa::Program &program, std::span<WarpState> warps, CycleOptions options,
+                   BlockMemory *memory) {
     if (warps.empty() || warps.size() > max_resident_warps) {
         throw std::invalid_argument("M3 requires one to eight resident warps");
     }
@@ -375,11 +527,17 @@ CycleResult run_sm(const isa::Program &program, std::span<WarpState> warps, Cycl
             throw std::invalid_argument("M3 requires one to eight active lanes per warp");
         }
         residents[id].fetch_pc = warp.pc;
+        residents[id].mask = full_mask(warp);
     }
 
     const auto instructions = program.instructions();
     UnitTimings units{};
+    BlockBarrier barrier;
     CycleResult result;
+    std::optional<detail::MemoryTiming> timed_memory;
+    if (memory != nullptr) {
+        timed_memory.emplace(*memory);
+    }
     auto runnable = static_cast<std::size_t>(
         std::ranges::count_if(warps, [](const WarpState &warp) { return !warp.halted; }));
     std::array<Candidate, max_resident_warps> candidates{};
@@ -391,8 +549,20 @@ CycleResult run_sm(const isa::Program &program, std::span<WarpState> warps, Cycl
             const auto id = *oldest;
             auto &resident = residents[id];
             const auto &operation = resident.operations.front();
-            record_event(result, options.trace, {cycle, warps[id].pc, CycleEventKind::retire, id});
+            if (operation.effects.barrier) {
+                barrier.arrive(resident, warps[id]);
+            }
+            record_event(
+                result, options.trace,
+                {cycle, warps[id].pc, CycleEventKind::retire, id, trace_mask(resident, warps[id])});
+            if (operation.effects.memory && timed_memory) {
+                timed_memory->retire(*operation.effects.memory, warps[id]);
+            }
             retire(operation.effects, warps[id]);
+            if (operation.effects.split) {
+                resident.paths.push_back(*operation.effects.split);
+                resident.mask = operation.effects.taken;
+            }
             if (operation.control) {
                 resident.fetch_pc = warps[id].pc;
             }
@@ -406,11 +576,15 @@ CycleResult run_sm(const isa::Program &program, std::span<WarpState> warps, Cycl
         if (runnable == 0) {
             break;
         }
+        if (barrier.release(residents)) {
+            ++result.barrier_releases;
+        }
 
         for (std::size_t id = 0; id < warps.size(); ++id) {
+            advance_paths(residents[id], warps[id]);
             const auto pc = residents[id].fetch_pc;
             candidates[id] = pc < instructions.size()
-                                 ? Candidate{register_access(instructions[pc].operands),
+                                 ? Candidate{register_access(instructions[pc]),
                                              execution_unit(instructions[pc].opcode)}
                                  : Candidate{};
             readiness[id] =
@@ -420,6 +594,12 @@ CycleResult run_sm(const isa::Program &program, std::span<WarpState> warps, Cycl
 
         const auto selected = scheduler.select(std::span{readiness}.first(warps.size()));
         if (!selected) {
+            if (barrier.arrivals != 0 && barrier.arrivals == runnable &&
+                std::ranges::all_of(
+                    residents, [](const ResidentWarp &warp) { return warp.operations.empty(); })) {
+                throw std::runtime_error(
+                    "block barrier deadlock: a participant halted without arriving");
+            }
             ++result.scheduler_stalls.no_issue;
             continue;
         }
@@ -436,9 +616,19 @@ CycleResult run_sm(const isa::Program &program, std::span<WarpState> warps, Cycl
         }
 
         const auto &candidate = candidates[id];
-        auto effects = issue(instructions[pc], warps[id], options.latency, pc);
+        const auto &instruction = instructions[pc];
+        PendingInstruction effects{0, pc + 1};
+        if (candidate.unit == Unit::memory && timed_memory) {
+            const auto access =
+                timed_memory->issue(instruction, warps[id], resident.mask, result.memory);
+            effects.cycles_remaining = access.latency;
+            effects.memory = access;
+        } else {
+            effects = issue(instruction, warps[id], options.latency, {pc, resident.mask, true});
+        }
+        validate_path(instruction, effects, resident);
         const FlightTiming timing{cycle, effects.cycles_remaining};
-        const bool control = candidate.unit == Unit::control;
+        const bool control = drains_warp(candidate.unit);
         resident.operations.push_back({timing, effects, candidate.access.writes, control});
         resident.reserved |= candidate.access.writes;
         units[unit_index(candidate.unit)] = timing;
@@ -446,7 +636,8 @@ CycleResult run_sm(const isa::Program &program, std::span<WarpState> warps, Cycl
             ++resident.fetch_pc;
         }
         ++result.issued;
-        record_event(result, options.trace, {cycle, pc, CycleEventKind::issue, id});
+        record_event(result, options.trace,
+                     {cycle, pc, CycleEventKind::issue, id, trace_mask(resident, warps[id])});
     }
     if (runnable > 0) {
         throw std::runtime_error("cycle limit exceeded with unfinished resident warps");

@@ -127,6 +127,13 @@ void execute_instruction(const isa::Instruction &instruction, WarpState &state) 
         }
         break;
     }
+    case Opcode::laneid: {
+        const auto destination = std::get<isa::LaneId>(instruction.operands).destination;
+        for (std::size_t lane = 0; lane < state.lanes.size(); ++lane) {
+            state.lanes[lane].registers[destination] = static_cast<std::uint32_t>(lane);
+        }
+        break;
+    }
     case Opcode::cmp: {
         const auto [predicate, left, right] = std::get<isa::Compare>(instruction.operands);
         for (auto &lane : state.lanes) {
@@ -142,18 +149,21 @@ void execute_instruction(const isa::Instruction &instruction, WarpState &state) 
         next_pc = std::get<isa::Branch>(instruction.operands).target;
         break;
     case Opcode::br: {
-        const auto [predicate, target] = std::get<isa::ConditionalBranch>(instruction.operands);
-        const bool taken = state.lanes.front().predicates[predicate];
+        const auto &branch = std::get<isa::ConditionalBranch>(instruction.operands);
+        const bool taken = state.lanes.front().predicates[branch.predicate];
         if (std::ranges::any_of(state.lanes, [&](const auto &lane) {
-                return lane.predicates[predicate] != taken;
+                return lane.predicates[branch.predicate] != taken;
             })) {
             fault(instruction, "divergent branches are unsupported in M1");
         }
         if (taken) {
-            next_pc = target;
+            next_pc = branch.target;
         }
         break;
     }
+    case Opcode::lds:
+    case Opcode::sts:
+        fault(instruction, "shared memory requires timed memory execution");
     case Opcode::bar:
         fault(instruction, "BAR is unsupported in M1");
     case Opcode::halt:

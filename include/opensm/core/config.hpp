@@ -4,6 +4,7 @@
 #include "opensm/core/cycle.hpp"
 
 #include <cstddef>
+#include <optional>
 #include <string_view>
 
 namespace opensm {
@@ -19,6 +20,7 @@ struct CycleConfig {
     FunctionalConfig launch;
     CycleOptions timing;
     std::size_t resident_warps = 1;
+    std::optional<MemoryConfig> memory{};
 };
 
 [[nodiscard]] FunctionalConfig parse_functional_config(std::string_view source);

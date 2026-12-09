@@ -2,6 +2,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <set>
@@ -60,7 +62,7 @@ CycleConfig parse_launch(const Json &config, bool timed) {
     for (auto field = config.begin(); field != config.end(); ++field) {
         const auto &key = field.key();
         if (key != "sm_count" && key != "warp_size" && key != "resident_warps_per_sm" &&
-            !(timed && key == "timing")) {
+            !(timed && (key == "timing" || key == "memory"))) {
             throw std::runtime_error("unknown configuration field '" + key + "'");
         }
     }
@@ -104,6 +106,42 @@ SchedulerPolicy parse_scheduler(const Json &value) {
     throw std::runtime_error("scheduler must name an implemented scheduling policy");
 }
 
+MemoryConfig parse_memory(const Json &memory) {
+    if (!memory.is_object()) {
+        throw std::runtime_error("memory must be a JSON object");
+    }
+    struct Field {
+        std::string_view name;
+        std::uint32_t MemoryConfig::*member;
+    };
+    constexpr std::array fields{
+        Field{"line_bytes", &MemoryConfig::line_bytes},
+        Field{"l1_lines", &MemoryConfig::l1_lines},
+        Field{"l2_lines", &MemoryConfig::l2_lines},
+        Field{"l1_latency", &MemoryConfig::l1_latency},
+        Field{"l2_latency", &MemoryConfig::l2_latency},
+        Field{"dram_latency", &MemoryConfig::dram_latency},
+        Field{"dram_bytes_per_cycle", &MemoryConfig::dram_bytes_per_cycle},
+        Field{"shared_banks", &MemoryConfig::shared_banks},
+        Field{"shared_latency", &MemoryConfig::shared_latency},
+    };
+    MemoryConfig config;
+    for (auto field = memory.begin(); field != memory.end(); ++field) {
+        const auto &key = field.key();
+        const auto matched = std::ranges::find(fields, key, &Field::name);
+        if (matched == fields.end()) {
+            throw std::runtime_error("unknown memory field '" + key + "'");
+        }
+        const auto value = positive_integer(memory, key.c_str());
+        if (value > std::numeric_limits<std::uint32_t>::max()) {
+            throw std::runtime_error("memory field '" + key + "' exceeds the 32-bit range");
+        }
+        config.*(matched->member) = static_cast<std::uint32_t>(value);
+    }
+    validate_memory_config(config);
+    return config;
+}
+
 CycleOptions parse_timing(const Json &timing) {
     if (!timing.is_object()) {
         throw std::runtime_error("timing must be a JSON object");
@@ -140,6 +178,9 @@ CycleConfig parse_cycle_config(std::string_view source) {
     auto result = parse_launch(config, true);
     if (const auto timing = config.find("timing"); timing != config.end()) {
         result.timing = parse_timing(*timing);
+    }
+    if (const auto memory = config.find("memory"); memory != config.end()) {
+        result.memory = parse_memory(*memory);
     }
     return result;
 }

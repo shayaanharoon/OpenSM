@@ -18,7 +18,16 @@ enum class SchedulerPolicy : std::uint8_t {
     two_level
 };
 
-enum class WarpReadiness : std::uint8_t { ready, halted, raw, waw, control, structural };
+enum class WarpReadiness : std::uint8_t {
+    ready,
+    halted,
+    raw,
+    waw,
+    control,
+    structural,
+    barrier,
+    memory
+};
 
 class WarpScheduler {
   public:
