@@ -534,10 +534,8 @@ CycleResult run_sm(const isa::Program &program, std::span<WarpState> warps, Cycl
     UnitTimings units{};
     BlockBarrier barrier;
     CycleResult result;
-    std::optional<detail::MemoryTiming> timed_memory;
-    if (memory != nullptr) {
-        timed_memory.emplace(*memory);
-    }
+    std::optional<detail::MemoryTiming> memory_storage;
+    auto *const timed_memory = memory == nullptr ? nullptr : &memory_storage.emplace(*memory);
     auto runnable = static_cast<std::size_t>(
         std::ranges::count_if(warps, [](const WarpState &warp) { return !warp.halted; }));
     std::array<Candidate, max_resident_warps> candidates{};
@@ -555,7 +553,7 @@ CycleResult run_sm(const isa::Program &program, std::span<WarpState> warps, Cycl
             record_event(
                 result, options.trace,
                 {cycle, warps[id].pc, CycleEventKind::retire, id, trace_mask(resident, warps[id])});
-            if (operation.effects.memory && timed_memory) {
+            if (operation.effects.memory && timed_memory != nullptr) {
                 timed_memory->retire(*operation.effects.memory, warps[id]);
             }
             retire(operation.effects, warps[id]);
@@ -618,7 +616,7 @@ CycleResult run_sm(const isa::Program &program, std::span<WarpState> warps, Cycl
         const auto &candidate = candidates[id];
         const auto &instruction = instructions[pc];
         PendingInstruction effects{0, pc + 1};
-        if (candidate.unit == Unit::memory && timed_memory) {
+        if (candidate.unit == Unit::memory && timed_memory != nullptr) {
             const auto access =
                 timed_memory->issue(instruction, warps[id], resident.mask, result.memory);
             effects.cycles_remaining = access.latency;
