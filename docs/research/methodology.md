@@ -39,7 +39,7 @@ The simulator's `simulate --json` report includes timing, counters, block placem
 - Fairness metrics count eligible warp-cycles without issue and the longest uninterrupted ready wait. Dependency and resource stalls are reported separately.
 - Cache hit rates use per-level probes. Raw traffic, coalesced transactions, bank conflicts, and barrier counts are also exported.
 
-Plots normalize simulated cycles to round-robin within each workload and profile. External calibration belongs to M8.
+Plots normalize simulated cycles to round-robin within each workload and profile. The [M8 report](report.md) compares isolated ALU dependency timing with published hardware measurements.
 
 ## Local results
 

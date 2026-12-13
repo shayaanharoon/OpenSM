@@ -19,3 +19,9 @@
 | M8 | External comparisons and release evidence |
 
 Keep timing fixtures small enough to annotate each cycle. Put independent expectations in the test data or test comments and record intermediate events for diagnosis. For differential tests, compare active lane register and predicate state plus defined memory outputs. Avoid racy programs until the memory model assigns defined outcomes. Use fixed seeds for generated test cases and report seeds when a failure occurs.
+
+The [M8 report](../research/report.md) records an external comparison of isolated
+dependent issue timing. CTest exercises the trace runner when Python 3.10 or
+later is available. Its pass condition uses the OpenSM timing contract and verified
+lane results. Published GPU values are comparison data. Simulator-to-simulator
+calibration and hardware kernel correlation require separate evidence.

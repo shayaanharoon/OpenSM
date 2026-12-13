@@ -4,7 +4,7 @@ OpenSM is an open-source, configurable cycle-level SIMT GPU architecture simulat
 
 ## Status
 
-M7 adds ten verified workloads, five-policy scheduling sweeps, and JSON/CSV metrics. M6 adds deterministic block dispatch across multiple SMs, private L1 caches, and contention for shared L2 and DRAM. Each SM has one resident block at a time. The scheduled SM also supports M4 masked divergence, nested reconvergence, and block-wide barriers. The M2 serial timing baseline remains available alongside M3. The independent M1 functional reference executes integer instructions, uniform branches, and flat global memory. The scheduled engine also supports four warp scheduling policies.
+M8 compares dependent instruction issue intervals against published GPU measurements and adds release packaging. M7 adds ten verified workloads, five-policy scheduling sweeps, and JSON/CSV metrics. M6 adds deterministic block dispatch across multiple SMs, private L1 caches, and contention for shared L2 and DRAM. Each SM has one resident block at a time. The scheduled SM also supports M4 masked divergence, nested reconvergence, and block-wide barriers. The M2 serial timing baseline remains available alongside M3. The independent M1 functional reference executes integer instructions, uniform branches, and flat global memory.
 
 ## Architecture
 
@@ -33,7 +33,7 @@ On Linux or WSL2, run `./build/opensm run examples/sum.osm --config configs/mini
 
 For cycle timing, run `./build/opensm simulate examples/timed_multiply.osm --trace` on Linux or WSL2. With the Visual Studio generator, run `.\build\Debug\opensm.exe simulate examples/timed_multiply.osm --trace`. The default run processes seven cycles. Add `--config configs/timed.json` to use four-cycle multiplication and compare the resulting eight-cycle run.
 
-Run `opensm simulate examples/timed_multiply.osm --config configs/multiwarp.json --trace` using the built executable to see two warps compete for the shared multiplier. The trace identifies the warp on each issue and retirement event. Change `timing.scheduler` to compare the four M3 policies.
+Run `opensm simulate examples/timed_multiply.osm --config configs/multiwarp.json --trace` using the built executable to see two warps compete for the shared multiplier. The trace identifies the warp on each issue and retirement event. Change `timing.scheduler` to compare the five policies.
 
 For nested divergence, run `opensm simulate examples/divergence.osm --config configs/divergence.json --trace`.
 
@@ -44,6 +44,14 @@ For M6 block placement, run `opensm simulate examples/grid_dispatch.osm --config
 See the [M7 reproduction guide](docs/research/methodology.md) for the workload suite, run commands, and plots.
 
 See the [ISA specification](docs/isa/specification.md) for assembly syntax, the [functional reference design](docs/design/functional-reference.md) for the configuration and execution contract, and [contributing](CONTRIBUTING.md) for offline builds, clang-format, clang-tidy, and sanitizers.
+
+## Research results and release
+
+The adaptive scheduler tied round-robin in all 30 workload/profile pairs. Greedy-then-oldest and two-level scheduling each reduced cycles on 21 pairs. The [M7 methodology](docs/research/methodology.md) gives the full comparison.
+
+The M8 study measures OpenSM default dependent-issue gaps of one cycle for ADD, XOR, and SHL and three cycles for MUL. The published V100 and T4 analogues take four and five cycles respectively. See the [research report](docs/research/report.md) for the opcode mappings, limitations, and reproduction steps. The [release guide](docs/research/release.md) covers the local package and release checks.
+
+OpenSM currently supports up to eight lanes per warp, one resident block per SM, and integer operations. Hardware throughput, memory timing, and end-to-end cycle counts have no external calibration.
 
 ## Repository organization
 

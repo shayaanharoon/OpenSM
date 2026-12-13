@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(OpenSM VERSION 0.7.0 LANGUAGES CXX)
+project(OpenSM VERSION 0.8.0 LANGUAGES CXX)
 
 option(OPENSM_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(OPENSM_ENABLE_CLANG_TIDY "Run clang-tidy during compilation" OFF)
@@ -24,6 +24,22 @@ add_executable(opensm src/main.cpp src/cycle_report.cpp)
 target_link_libraries(opensm PRIVATE opensm_model nlohmann_json::nlohmann_json)
 target_compile_definitions(opensm PRIVATE OPENSM_VERSION="${PROJECT_VERSION}")
 opensm_configure_target(opensm)
+
+install(TARGETS opensm RUNTIME DESTINATION bin COMPONENT runtime)
+install(FILES README.md LICENSE CHANGELOG.md ROADMAP.md CONTRIBUTING.md DESTINATION . COMPONENT runtime)
+install(DIRECTORY configs examples benchmarks docs experiments
+        DESTINATION . COMPONENT runtime PATTERN ".gitkeep" EXCLUDE)
+install(FILES scripts/scheduling_experiments.py scripts/compare_instruction_latency.py
+        DESTINATION scripts COMPONENT runtime)
+install(FILES "${nlohmann_json_SOURCE_DIR}/LICENSE.MIT"
+        DESTINATION licenses RENAME nlohmann-json.txt COMPONENT runtime)
+
+set(CPACK_GENERATOR "ZIP")
+set(CPACK_PACKAGE_VENDOR "OpenSM")
+set(CPACK_COMPONENTS_ALL runtime)
+set(CPACK_ARCHIVE_COMPONENT_INSTALL ON)
+set(CPACK_COMPONENTS_GROUPING ALL_COMPONENTS_IN_ONE)
+include(CPack)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -54,6 +70,12 @@ if(BUILD_TESTING)
 
     find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
+        add_test(
+            NAME research.dependent_issue
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/compare_instruction_latency.py"
+                --exe "$<TARGET_FILE:opensm>"
+                --output "${CMAKE_CURRENT_BINARY_DIR}/latency-smoke"
+        )
         add_test(
             NAME benchmarks.scheduling_smoke
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/scheduling_experiments.py"

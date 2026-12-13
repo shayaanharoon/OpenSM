@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0 — M8 release candidate
+
+- Added a dependent-issue comparison with published V100 and T4 measurements.
+- Added a release ZIP with the simulator, research report, and experiment inputs.
+
 ## 0.7.0 — M7
 
 - Added adaptive memory-aware scheduling and execution and fairness counters.
