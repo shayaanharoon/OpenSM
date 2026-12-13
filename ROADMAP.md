@@ -14,6 +14,6 @@ Each milestone requires a specification update, implementation, and passing veri
 | M7 | Workloads, five-policy evaluation, JSON/CSV output, and plots | Reproducible sweeps with checked outputs and documented trade-offs |
 | M8 | External comparison, research report, and release | Matched comparisons with explicit modeling differences and reproducible release evidence |
 
-M3 implements round-robin, greedy-then-oldest, oldest-ready, and two-level scheduling. The adaptive policy follows once memory pressure is observable.
+M3 implements round-robin, greedy-then-oldest, oldest-ready, and two-level scheduling. M7 adds adaptive memory-aware scheduling and compares all five policies across ten workloads and three profiles.
 
 Workload sequence is vector addition, vector multiplication, dot product, reduction, matrix multiplication, prefix sum, histogram, softmax-related primitives, memory bandwidth, and divergent control flow. Advance only when required semantics are available. Histogram needs a race-free algorithm or a documented atomic extension. Softmax primitives start with supported integer or fixed-point stages. Any further numeric extension needs its own specification and tests.

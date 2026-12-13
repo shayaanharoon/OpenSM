@@ -1,0 +1,44 @@
+# Inclusive Hillis-Steele scan within each warp using shared storage.
+LANEID r1
+WARPID r3
+MOVI r4, 3
+SHL r5, r3, r4
+MOVI r4, 2
+SHL r5, r5, r4
+SHL r6, r1, r4
+ADD r6, r5, r6
+BLOCKID r8
+MOVI r7, 1
+ADD r2, r1, r7
+ADD r2, r2, r8
+STS [r6], r2
+BAR
+MOVI r7, 0
+SHR r7, r1, r7
+CMP p0, r7, r11
+BR p0, sync1, sync1
+LDS r8, [r6 - 4]
+ADD r2, r2, r8
+sync1: BAR
+STS [r6], r2
+BAR
+MOVI r7, 1
+SHR r7, r1, r7
+CMP p0, r7, r11
+BR p0, sync2, sync2
+LDS r8, [r6 - 8]
+ADD r2, r2, r8
+sync2: BAR
+STS [r6], r2
+BAR
+MOVI r7, 2
+SHR r7, r1, r7
+CMP p0, r7, r11
+BR p0, sync4, sync4
+LDS r8, [r6 - 16]
+ADD r2, r2, r8
+sync4: BAR
+STS [r6], r2
+BAR
+MOV r0, r2
+HALT

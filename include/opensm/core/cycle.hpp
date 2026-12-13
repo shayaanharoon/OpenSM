@@ -5,6 +5,7 @@
 #include "opensm/memory/timing.hpp"
 #include "opensm/scheduler/warp_scheduler.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -72,6 +73,18 @@ struct GridOptions {
     CycleOptions timing{};
 };
 
+struct ExecutionCounters {
+    std::uint64_t active_lane_instructions{};
+    std::uint64_t lane_instruction_slots{};
+    std::uint64_t occupied_sm_cycles{};
+    std::uint64_t resident_warp_cycles{};
+    std::uint64_t eligible_wait_warp_cycles{};
+    std::uint64_t max_eligible_wait_cycles{};
+    // ALU, multiply, control, memory.
+    std::array<std::uint64_t, 4> unit_busy_cycles{};
+    bool operator==(const ExecutionCounters &) const = default;
+};
+
 struct CycleResult {
     std::uint64_t cycles{};
     std::uint64_t issued{};
@@ -82,6 +95,7 @@ struct CycleResult {
     std::uint64_t barrier_releases{};
     MemoryStats memory;
     std::vector<BlockPlacement> blocks;
+    ExecutionCounters execution;
     bool operator==(const CycleResult &) const = default;
 };
 

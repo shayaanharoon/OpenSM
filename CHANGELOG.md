@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0 — M7
+
+- Added adaptive memory-aware scheduling and execution and fairness counters.
+- Added ten benchmark workloads, independent result oracles, repeatability checks, and JSON/CSV export and plotting.
+
 ## 0.6.0 — M6
 
 - Added shared-clock multi-SM dispatch, per-block barriers and shared memory, and block placement reports.

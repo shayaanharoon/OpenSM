@@ -1,0 +1,23 @@
+# Each lane accesses four disjoint contiguous word streams.
+LANEID r1
+WARPID r2
+BLOCKID r3
+MOVI r4, 3
+SHL r2, r2, r4
+MOVI r4, 5
+SHL r3, r3, r4
+ADD r5, r3, r2
+ADD r5, r5, r1
+MOVI r4, 2
+SHL r6, r5, r4
+MOVI r7, 5
+ADD r7, r5, r7
+STORE [r6], r7
+LOAD r0, [r6]
+LOAD r8, [r6 + 2048]
+LOAD r9, [r6 + 4096]
+LOAD r10, [r6 + 6144]
+ADD r0, r0, r8
+ADD r0, r0, r9
+ADD r0, r0, r10
+HALT

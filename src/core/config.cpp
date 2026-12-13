@@ -118,6 +118,9 @@ SchedulerPolicy parse_scheduler(const Json &value) {
     if (value == "two_level") {
         return SchedulerPolicy::two_level;
     }
+    if (value == "adaptive_memory_aware") {
+        return SchedulerPolicy::adaptive_memory_aware;
+    }
     throw std::runtime_error("scheduler must name an implemented scheduling policy");
 }
 

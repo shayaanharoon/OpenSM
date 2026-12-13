@@ -98,7 +98,7 @@ The two-warp multiply example produced the following results with the same progr
 | Oldest-ready | 11 | 2 |
 | Two-level | 12 | 3 |
 
-The adaptive memory-aware policy is planned with the research experiments. Its draft rule defers memory-producing instructions above a queue-pressure threshold when compute candidates are ready, using oldest-ready selection within each class and a bounded deferral. M4 implements the control flow and barriers below. A cycle-budget fault is distinct from deadlock detection.
+The M7 adaptive memory-aware policy favors ready compute and shared-memory instructions while the local memory port or shared fabric is busy. A warp that stays ready for four cycles without issuing moves into the highest priority class. Ties use round-robin order. See the [experiment methodology](../research/methodology.md). M4 implements the control flow and barriers below. A cycle-budget fault is distinct from deadlock detection.
 
 
 ## M4 SIMT control and block barriers

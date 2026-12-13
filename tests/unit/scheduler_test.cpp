@@ -50,4 +50,27 @@ TEST(WarpScheduler, TwoLevelPromotesReadyPendingWarpsOnDependenciesAndHalt) {
     EXPECT_EQ(structural_only.select(std::array{ready, busy, ready}), 0u);
 }
 
+TEST(WarpScheduler, AdaptivePrefersComputeUnderPressureWithBoundedDeferral) {
+    WarpScheduler scheduler{SchedulerPolicy::adaptive_memory_aware};
+    opensm::MemoryPressure pressure;
+    pressure.global_candidates.set(0);
+    pressure.busy = true;
+    const std::array both{ready, ready};
+    for (std::uint8_t cycle = 0; cycle < opensm::adaptive_deferral_limit; ++cycle) {
+        EXPECT_EQ(scheduler.select(both, pressure), 1u);
+    }
+    EXPECT_EQ(scheduler.select(both, pressure), 0u);
+    EXPECT_EQ(scheduler.select(std::array{ready, raw}, pressure), 0u);
+    EXPECT_EQ(scheduler.select(std::array{busy, raw}, pressure), std::nullopt);
+}
+
+TEST(WarpScheduler, AdaptiveUsesRoundRobinWithoutPressure) {
+    WarpScheduler scheduler{SchedulerPolicy::adaptive_memory_aware};
+    opensm::MemoryPressure pressure;
+    pressure.global_candidates.set(0);
+    const std::array both{ready, ready};
+    EXPECT_EQ(scheduler.select(both, pressure), 0u);
+    EXPECT_EQ(scheduler.select(both, pressure), 1u);
+}
+
 } // namespace

@@ -1,0 +1,23 @@
+# Independent integer vectors. Each lane initializes and reads its two inputs.
+LANEID r1
+WARPID r2
+BLOCKID r3
+MOVI r4, 3
+SHL r2, r2, r4
+MOVI r4, 5
+SHL r3, r3, r4
+ADD r5, r3, r2
+ADD r5, r5, r1
+MOVI r4, 2
+SHL r6, r5, r4
+MOVI r7, 1
+ADD r8, r5, r7
+MOVI r7, 3
+ADD r9, r5, r5
+ADD r9, r9, r7
+STORE [r6], r8
+STORE [r6 + 2048], r9
+LOAD r8, [r6]
+LOAD r9, [r6 + 2048]
+ADD r0, r8, r9
+HALT

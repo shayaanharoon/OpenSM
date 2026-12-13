@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(OpenSM VERSION 0.6.0 LANGUAGES CXX)
+project(OpenSM VERSION 0.7.0 LANGUAGES CXX)
 
 option(OPENSM_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(OPENSM_ENABLE_CLANG_TIDY "Run clang-tidy during compilation" OFF)
@@ -20,8 +20,8 @@ target_compile_features(opensm_model PUBLIC cxx_std_20)
 target_link_libraries(opensm_model PRIVATE nlohmann_json::nlohmann_json)
 opensm_configure_target(opensm_model)
 
-add_executable(opensm src/main.cpp)
-target_link_libraries(opensm PRIVATE opensm_model)
+add_executable(opensm src/main.cpp src/cycle_report.cpp)
+target_link_libraries(opensm PRIVATE opensm_model nlohmann_json::nlohmann_json)
 target_compile_definitions(opensm PRIVATE OPENSM_VERSION="${PROJECT_VERSION}")
 opensm_configure_target(opensm)
 
@@ -51,4 +51,15 @@ if(BUILD_TESTING)
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/cli_smoke.cmake"
         )
     endforeach()
+
+    find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(
+            NAME benchmarks.scheduling_smoke
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/scheduling_experiments.py"
+                run --exe "$<TARGET_FILE:opensm>" --profile baseline
+                --workload prefix_sum --workload memory_bandwidth
+                --output "${CMAKE_CURRENT_BINARY_DIR}/benchmark-smoke"
+        )
+    endif()
 endif()

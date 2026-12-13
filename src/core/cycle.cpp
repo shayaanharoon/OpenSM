@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <bitset>
 #include <deque>
 #include <iterator>
@@ -384,6 +385,11 @@ bool drains_warp(Unit unit) { return unit == Unit::control || unit == Unit::memo
 
 std::size_t unit_index(Unit unit) { return static_cast<std::size_t>(unit); }
 
+void account_lanes(ExecutionCounters &counters, const WarpState &warp, LaneMask mask) {
+    counters.active_lane_instructions += static_cast<std::uint64_t>(std::popcount(mask));
+    counters.lane_instruction_slots += warp.lanes.size();
+}
+
 WarpReadiness readiness_for(const Candidate &candidate, const ResidentWarp &warp, bool halted,
                             const UnitTimings &units, std::uint64_t cycle) {
     if (halted) {
@@ -492,6 +498,10 @@ CycleResult run_cycle(const isa::Program &program, WarpState &state, CycleOption
         if (pending) {
             --pending->cycles_remaining;
             if (pending->cycles_remaining > 0) {
+                ++result.execution.occupied_sm_cycles;
+                ++result.execution.resident_warp_cycles;
+                ++result.execution
+                      .unit_busy_cycles[unit_index(execution_unit(instructions[state.pc].opcode))];
                 ++result.in_flight_stalls;
                 continue;
             }
@@ -514,6 +524,11 @@ CycleResult run_cycle(const isa::Program &program, WarpState &state, CycleOption
         pending =
             issue(instructions[state.pc], state, options.latency, {state.pc, full_mask(state)});
         ++result.issued;
+        ++result.execution.occupied_sm_cycles;
+        ++result.execution.resident_warp_cycles;
+        ++result.execution
+              .unit_busy_cycles[unit_index(execution_unit(instructions[state.pc].opcode))];
+        account_lanes(result.execution, state, full_mask(state));
         record(CycleEventKind::issue);
     }
 
@@ -540,6 +555,7 @@ struct ScheduledSm {
     BlockBarrier barrier{};
     std::optional<detail::MemoryTiming> memory_storage;
     detail::MemoryTiming *memory{};
+    std::array<std::uint64_t, max_resident_warps> ready_wait{};
 
     void admit(BlockView view, std::size_t id, SchedulerPolicy policy) {
         block = view;
@@ -549,6 +565,7 @@ struct ScheduledSm {
         residents = std::vector<ResidentWarp>(view.warps.size());
         units = {};
         barrier = {};
+        ready_wait = {};
         for (std::size_t index = 0; index < view.warps.size(); ++index) {
             const auto &warp = view.warps[index];
             residents[index].fetch_pc = warp.pc;
@@ -605,13 +622,17 @@ void issue_sm(ScheduledSm &sm, Tick tick, std::span<const isa::Instruction> inst
     const auto warps = sm.block.warps;
     std::array<Candidate, max_resident_warps> candidates{};
     std::array<WarpReadiness, max_resident_warps> readiness{};
+    MemoryPressure pressure;
+    pressure.busy = !sm.units[unit_index(Unit::memory)].completed(tick.cycle) ||
+                    (sm.memory != nullptr && sm.memory->fabric_busy(tick.cycle));
     for (std::size_t id = 0; id < warps.size(); ++id) {
         auto &resident = sm.residents[id];
         advance_paths(resident, warps[id]);
         const auto pc = resident.fetch_pc;
         if (pc < instructions.size()) {
-            candidates[id] = {register_access(instructions[pc]),
-                              execution_unit(instructions[pc].opcode)};
+            const auto opcode = instructions[pc].opcode;
+            candidates[id] = {register_access(instructions[pc]), execution_unit(opcode)};
+            pressure.global_candidates.set(id, opcode == Opcode::load || opcode == Opcode::store);
         }
         readiness[id] =
             readiness_for(candidates[id], resident, warps[id].halted, sm.units, tick.cycle);
@@ -623,7 +644,16 @@ void issue_sm(ScheduledSm &sm, Tick tick, std::span<const isa::Instruction> inst
         count_stall(result.scheduler_stalls, readiness[id]);
     }
 
-    const auto selected = sm.scheduler.select(std::span{readiness}.first(warps.size()));
+    const auto selected = sm.scheduler.select(std::span{readiness}.first(warps.size()), pressure);
+    for (std::size_t id = 0; id < warps.size(); ++id) {
+        if (readiness[id] != WarpReadiness::ready || selected == id) {
+            sm.ready_wait[id] = 0;
+        } else {
+            ++result.execution.eligible_wait_warp_cycles;
+            result.execution.max_eligible_wait_cycles =
+                std::max(result.execution.max_eligible_wait_cycles, ++sm.ready_wait[id]);
+        }
+    }
     if (!selected) {
         if (sm.barrier.arrivals != 0 && sm.barrier.arrivals == sm.runnable &&
             std::ranges::all_of(sm.residents,
@@ -669,6 +699,7 @@ void issue_sm(ScheduledSm &sm, Tick tick, std::span<const isa::Instruction> inst
         ++resident.fetch_pc;
     }
     ++result.issued;
+    account_lanes(result.execution, warps[id], resident.mask);
     record_event(result, options.trace,
                  {tick.cycle, pc, CycleEventKind::issue, id, trace_mask(resident, warps[id]),
                   tick.sm, sm.block_id});
@@ -742,7 +773,14 @@ CycleResult run_blocks(const isa::Program &program, std::span<const BlockView> b
         }
         for (std::size_t id = 0; id < sms.size(); ++id) {
             if (sms[id].runnable > 0) {
+                ++result.execution.occupied_sm_cycles;
+                result.execution.resident_warp_cycles += sms[id].runnable;
                 issue_sm(sms[id], {cycle, id}, program.instructions(), options.timing, result);
+                for (std::size_t unit = 0; unit < sms[id].units.size(); ++unit) {
+                    if (!sms[id].units[unit].completed(cycle)) {
+                        ++result.execution.unit_busy_cycles[unit];
+                    }
+                }
             }
         }
     }

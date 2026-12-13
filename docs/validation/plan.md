@@ -15,6 +15,7 @@
 | M4 | Uniform and divergent paths, nested reconvergence, masked writes, barrier arrival and generation, deadlock versus long-latency progress |
 | M5 | Coalescing, shared bank conflicts, cache hit/miss and replacement, cross-warp visibility at a barrier, exact DRAM service, and masked access |
 | M6 | Exact placement and completion cycles, deterministic traces, shared L2 and DRAM contention, private L1 reuse, and block-local barriers and shared memory |
-| M7-M8 | Workload outputs, repeatable experiments, export validation, external comparisons |
+| M7 | Independent lane-output oracles, repeatable scheduling sweeps, metrics, and JSON/CSV exports |
+| M8 | External comparisons and release evidence |
 
 Keep timing fixtures small enough to annotate each cycle. Put independent expectations in the test data or test comments and record intermediate events for diagnosis. For differential tests, compare active lane register and predicate state plus defined memory outputs. Avoid racy programs until the memory model assigns defined outcomes. Use fixed seeds for generated test cases and report seeds when a failure occurs.

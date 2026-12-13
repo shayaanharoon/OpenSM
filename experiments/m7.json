@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "launch": {
+    "sm_count": 2,
+    "warp_size": 8,
+    "resident_warps_per_sm": 8,
+    "block_count": 8,
+    "warps_per_block": 4,
+    "memory": {}
+  },
+  "profiles": [
+    {
+      "name": "baseline",
+      "split": "development",
+      "overrides": {}
+    },
+    {
+      "name": "four_sms",
+      "split": "evaluation",
+      "overrides": {
+        "sm_count": 4
+      }
+    },
+    {
+      "name": "dram_8b",
+      "split": "evaluation",
+      "overrides": {
+        "memory": {
+          "dram_bytes_per_cycle": 8
+        }
+      }
+    }
+  ],
+  "workloads": [
+    {
+      "name": "vector_add",
+      "program": "benchmarks/kernels/vector_add.osm"
+    },
+    {
+      "name": "vector_multiply",
+      "program": "benchmarks/kernels/vector_multiply.osm"
+    },
+    {
+      "name": "dot_product",
+      "program": "benchmarks/kernels/dot_product.osm"
+    },
+    {
+      "name": "reduction",
+      "program": "benchmarks/kernels/reduction.osm"
+    },
+    {
+      "name": "matrix_multiply",
+      "program": "benchmarks/kernels/matrix_multiply.osm"
+    },
+    {
+      "name": "prefix_sum",
+      "program": "benchmarks/kernels/prefix_sum.osm"
+    },
+    {
+      "name": "histogram",
+      "program": "benchmarks/kernels/histogram.osm"
+    },
+    {
+      "name": "softmax_shift",
+      "program": "benchmarks/kernels/softmax_shift.osm"
+    },
+    {
+      "name": "memory_bandwidth",
+      "program": "benchmarks/microbenchmarks/memory_bandwidth.osm"
+    },
+    {
+      "name": "divergent_control",
+      "program": "benchmarks/microbenchmarks/divergent_control.osm"
+    }
+  ]
+}

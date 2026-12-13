@@ -1,4 +1,4 @@
-set(usage "Usage: opensm [--help | --version | run <program.osm> [--config <config.json>]\n              | simulate <program.osm> [--config <config.json>] [--trace]]\n")
+set(usage "Usage: opensm [--help | --version | run <program.osm> [--config <config.json>]\n              | simulate <program.osm> [--config <config.json>] [--trace] [--json]]\n")
 set(expected_exit 0)
 set(expected_stdout "")
 set(expected_stderr "")

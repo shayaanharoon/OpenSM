@@ -57,6 +57,8 @@ TEST(SimtControl, NestedPathsRestoreTheirMasksAtASharedJoin) {
         EXPECT_EQ(warps[0].lanes[lane].registers[0], expected[lane]);
         EXPECT_EQ(warps[0].lanes[lane].predicates[1], lane == 3);
     }
+    EXPECT_EQ(result.execution.active_lane_instructions, 43u);
+    EXPECT_EQ(result.execution.lane_instruction_slots, 64u);
     EXPECT_TRUE(warps[0].halted);
 }
 

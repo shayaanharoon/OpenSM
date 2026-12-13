@@ -75,6 +75,8 @@ bool MemoryFabric::ready(std::uint64_t cycle) const { return cycle - issued_ >= 
 
 MemoryTiming::MemoryTiming(MemoryFabric &fabric) : fabric_{fabric}, l1_(fabric.config_.l1_lines) {}
 
+bool MemoryTiming::fabric_busy(std::uint64_t cycle) const { return !fabric_.ready(cycle); }
+
 bool MemoryTiming::can_issue(std::uint64_t cycle, const isa::Instruction &instruction,
                              const WarpState &warp, std::uint32_t mask) const {
     using isa::Opcode;

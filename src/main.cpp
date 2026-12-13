@@ -1,3 +1,4 @@
+#include "cycle_report.hpp"
 #include "opensm/core/config.hpp"
 #include "opensm/core/cycle.hpp"
 #include "opensm/core/functional.hpp"
@@ -21,7 +22,7 @@ namespace {
 
 constexpr std::string_view usage =
     "Usage: opensm [--help | --version | run <program.osm> [--config <config.json>]\n"
-    "              | simulate <program.osm> [--config <config.json>] [--trace]]\n";
+    "              | simulate <program.osm> [--config <config.json>] [--trace] [--json]]\n";
 
 enum class Mode : std::uint8_t { functional, timed };
 
@@ -30,6 +31,7 @@ struct Invocation {
     const char *program;
     const char *config{};
     bool trace{};
+    bool json{};
 };
 
 std::optional<Invocation> parse_invocation(int argc, char *argv[]) {
@@ -48,6 +50,8 @@ std::optional<Invocation> parse_invocation(int argc, char *argv[]) {
             invocation.config = argv[++index];
         } else if (option == "--trace" && invocation.mode == Mode::timed && !invocation.trace) {
             invocation.trace = true;
+        } else if (option == "--json" && invocation.mode == Mode::timed && !invocation.json) {
+            invocation.json = true;
         } else {
             return std::nullopt;
         }
@@ -135,7 +139,8 @@ void print_warps(std::span<const opensm::WarpState> warps) {
     }
 }
 
-int execute_grid(const opensm::isa::Program &program, const opensm::CycleConfig &config) {
+int execute_grid(const opensm::isa::Program &program, const opensm::CycleConfig &config,
+                 bool json) {
     std::vector<opensm::GridBlock> blocks(config.block_count);
     for (auto &block : blocks) {
         block.warps = make_warps(config);
@@ -151,6 +156,10 @@ int execute_grid(const opensm::isa::Program &program, const opensm::CycleConfig 
                              : nullptr;
     const auto result = opensm::run_grid(
         program, blocks, {config.sm_count, config.resident_warps, config.timing}, memory);
+    if (json) {
+        std::cout << opensm::cycle_report(result, blocks) << '\n';
+        return 0;
+    }
     print_timing(result, true);
     if (memory != nullptr) {
         print_memory(result);
@@ -178,7 +187,7 @@ int execute(const Invocation &invocation) {
     const auto program = opensm::isa::assemble(read_file(invocation.program));
     config.timing.trace = invocation.trace;
     if (config.sm_count > 1 || config.block_count > 1) {
-        return execute_grid(program, config);
+        return execute_grid(program, config, invocation.json);
     }
     auto warps = make_warps(config);
     if (invocation.mode == Mode::timed) {
@@ -197,6 +206,10 @@ int execute(const Invocation &invocation) {
         const auto result =
             scheduled ? opensm::run_sm(program, warps, config.timing, memory ? &*memory : nullptr)
                       : opensm::run_cycle(program, warps.front(), config.timing);
+        if (invocation.json) {
+            std::cout << opensm::cycle_report(result, warps, scheduled) << '\n';
+            return 0;
+        }
         print_timing(result, scheduled);
         if (memory) {
             print_memory(result);

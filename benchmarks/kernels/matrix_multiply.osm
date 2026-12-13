@@ -1,0 +1,26 @@
+# Each four-lane group computes a 2x2 matrix tile.
+# A = [[1 + block, 2], [3, 4 + block]], B = [[5, 6], [7, 8]].
+LANEID r1
+BLOCKID r2
+MOVI r3, 1
+AND r4, r1, r3
+MOVI r3, 2
+AND r5, r1, r3
+MOVI r3, 1
+SHR r6, r5, r3
+SUB r7, r3, r6
+MUL r7, r7, r2
+ADD r7, r7, r5
+ADD r7, r7, r3
+MUL r8, r6, r2
+ADD r8, r8, r5
+MOVI r3, 2
+ADD r8, r8, r3
+MOVI r3, 5
+ADD r9, r4, r3
+MOVI r3, 7
+ADD r10, r4, r3
+MUL r7, r7, r9
+MUL r8, r8, r10
+ADD r0, r7, r8
+HALT

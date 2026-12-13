@@ -1,0 +1,68 @@
+# Race-free gather. Each lane counts one of four bins in its warp's samples.
+LANEID r1
+WARPID r3
+MOVI r4, 3
+SHL r5, r3, r4
+MOVI r4, 2
+SHL r5, r5, r4
+SHL r6, r1, r4
+ADD r6, r5, r6
+BLOCKID r8
+MUL r2, r1, r1
+ADD r2, r2, r8
+ADD r2, r2, r3
+MOVI r9, 3
+AND r2, r2, r9
+AND r10, r1, r9
+MOVI r11, 1
+STS [r6], r2
+BAR
+LDS r8, [r5 + 0]
+CMP p0, r8, r10
+BR p0, count0, next0
+BRA next0
+count0: ADD r0, r0, r11
+next0:
+LDS r8, [r5 + 4]
+CMP p0, r8, r10
+BR p0, count1, next1
+BRA next1
+count1: ADD r0, r0, r11
+next1:
+LDS r8, [r5 + 8]
+CMP p0, r8, r10
+BR p0, count2, next2
+BRA next2
+count2: ADD r0, r0, r11
+next2:
+LDS r8, [r5 + 12]
+CMP p0, r8, r10
+BR p0, count3, next3
+BRA next3
+count3: ADD r0, r0, r11
+next3:
+LDS r8, [r5 + 16]
+CMP p0, r8, r10
+BR p0, count4, next4
+BRA next4
+count4: ADD r0, r0, r11
+next4:
+LDS r8, [r5 + 20]
+CMP p0, r8, r10
+BR p0, count5, next5
+BRA next5
+count5: ADD r0, r0, r11
+next5:
+LDS r8, [r5 + 24]
+CMP p0, r8, r10
+BR p0, count6, next6
+BRA next6
+count6: ADD r0, r0, r11
+next6:
+LDS r8, [r5 + 28]
+CMP p0, r8, r10
+BR p0, count7, next7
+BRA next7
+count7: ADD r0, r0, r11
+next7:
+HALT

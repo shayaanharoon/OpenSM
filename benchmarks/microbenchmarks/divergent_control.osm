@@ -1,0 +1,20 @@
+# Even lanes add 11 and odd lanes multiply by three.
+LANEID r1
+WARPID r2
+BLOCKID r3
+MOVI r4, 3
+SHL r2, r2, r4
+MOVI r4, 5
+SHL r3, r3, r4
+ADD r5, r3, r2
+ADD r5, r5, r1
+MOVI r7, 1
+AND r7, r1, r7
+CMP p0, r7, r8
+BR p0, even, done
+MOVI r7, 3
+MUL r0, r5, r7
+BRA done
+even: MOVI r7, 11
+ADD r0, r5, r7
+done: HALT

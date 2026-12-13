@@ -38,6 +38,7 @@ class MemoryFabric {
 class MemoryTiming {
   public:
     explicit MemoryTiming(MemoryFabric &fabric);
+    [[nodiscard]] bool fabric_busy(std::uint64_t cycle) const;
     [[nodiscard]] bool can_issue(std::uint64_t cycle, const isa::Instruction &instruction,
                                  const WarpState &warp, std::uint32_t mask) const;
     [[nodiscard]] MemoryAccess issue(const isa::Instruction &instruction, const WarpState &warp,
