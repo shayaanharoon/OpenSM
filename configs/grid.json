@@ -1,0 +1,7 @@
+{
+  "sm_count": 2,
+  "warp_size": 1,
+  "resident_warps_per_sm": 2,
+  "block_count": 3,
+  "warps_per_block": 1
+}

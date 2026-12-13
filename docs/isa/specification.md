@@ -42,3 +42,10 @@ The ISA defines effects. The M1 reference has no cycle counter. The [M2 timing d
 LDS rD, [rA + n] and STS [rA + n], rS use the same word and address rules
 as LOAD and STORE, but select the block-shared address space. The [timed memory
 specification](../design/memory-and-counters.md) defines visibility and latency.
+
+
+## M6 additions
+
+BLOCKID rD returns the zero-based grid block ID. WARPID rD returns the zero-based
+warp ID within its block. Both write the same ID to every active lane. Functional
+and M2 serial execution use ID zero. LANEID remains lane-local.

@@ -26,7 +26,8 @@ enum class WarpReadiness : std::uint8_t {
     control,
     structural,
     barrier,
-    memory
+    memory,
+    fabric
 };
 
 class WarpScheduler {

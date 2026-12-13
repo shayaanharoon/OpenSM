@@ -4,7 +4,7 @@ OpenSM is an open-source, configurable cycle-level SIMT GPU architecture simulat
 
 ## Status
 
-M5 adds a serialized timed memory port, global coalescing, L1/L2 timing, DRAM bandwidth, and block-shared banks. The scheduled SM also supports M4 masked divergence, nested reconvergence, and block-wide barriers. The M2 serial timing baseline remains available alongside M3. The independent M1 functional reference executes integer instructions, uniform branches, and flat global memory. The scheduled engine also supports four warp scheduling policies.
+M6 adds deterministic block dispatch across multiple SMs, private L1 caches, and contention for shared L2 and DRAM. Each SM has one resident block at a time. The scheduled SM also supports M4 masked divergence, nested reconvergence, and block-wide barriers. The M2 serial timing baseline remains available alongside M3. The independent M1 functional reference executes integer instructions, uniform branches, and flat global memory. The scheduled engine also supports four warp scheduling policies.
 
 ## Architecture
 
@@ -38,6 +38,8 @@ Run `opensm simulate examples/timed_multiply.osm --config configs/multiwarp.json
 For nested divergence, run `opensm simulate examples/divergence.osm --config configs/divergence.json --trace`.
 
 For timed global and shared memory, run `opensm simulate examples/memory_roundtrip.osm --config configs/memory.json`. See the [memory design](docs/design/memory-and-counters.md) for timing and counters.
+
+For M6 block placement, run `opensm simulate examples/grid_dispatch.osm --config configs/grid.json --trace`. The three blocks complete in five device cycles on two SMs.
 
 See the [ISA specification](docs/isa/specification.md) for assembly syntax, the [functional reference design](docs/design/functional-reference.md) for the configuration and execution contract, and [contributing](CONTRIBUTING.md) for offline builds, clang-format, clang-tidy, and sanitizers.
 

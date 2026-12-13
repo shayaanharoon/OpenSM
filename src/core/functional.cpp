@@ -127,10 +127,13 @@ void execute_instruction(const isa::Instruction &instruction, WarpState &state) 
         }
         break;
     }
-    case Opcode::laneid: {
-        const auto destination = std::get<isa::LaneId>(instruction.operands).destination;
+    case Opcode::laneid:
+    case Opcode::warpid:
+    case Opcode::blockid: {
+        const auto destination = std::get<isa::Identifier>(instruction.operands).destination;
         for (std::size_t lane = 0; lane < state.lanes.size(); ++lane) {
-            state.lanes[lane].registers[destination] = static_cast<std::uint32_t>(lane);
+            state.lanes[lane].registers[destination] =
+                instruction.opcode == Opcode::laneid ? static_cast<std::uint32_t>(lane) : 0u;
         }
         break;
     }

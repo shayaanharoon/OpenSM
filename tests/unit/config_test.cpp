@@ -84,7 +84,7 @@ TEST(Config, TimedLaunchSelectsMultipleWarpsAndAValidatedScheduler) {
     for (
         const auto source :
         {R"({"sm_count":1,"warp_size":8,"resident_warps_per_sm":9})",
-         R"({"sm_count":2,"warp_size":8,"resident_warps_per_sm":2})",
+         R"({"sm_count":33,"warp_size":8,"resident_warps_per_sm":2})",
          R"({"sm_count":1,"warp_size":8,"resident_warps_per_sm":2,"timing":{"scheduler":1}})",
          R"({"sm_count":1,"warp_size":8,"resident_warps_per_sm":2,"timing":{"scheduler":"unknown"}})"}) {
         SCOPED_TRACE(source);

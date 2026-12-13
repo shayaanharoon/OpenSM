@@ -119,6 +119,16 @@ elseif(CASE STREQUAL "simulate_memory")
     foreach(lane RANGE 0 7)
         string(APPEND expected_stdout "lane ${lane} r0 = 42\n")
     endforeach()
+elseif(CASE STREQUAL "simulate_grid")
+    set(args simulate "${PROJECT_ROOT}/examples/grid_dispatch.osm"
+             --config "${PROJECT_ROOT}/configs/grid.json")
+    string(CONCAT expected_stdout
+        "Simulated cycles: 5\nIssued warp instructions: 6\nRetired warp instructions: 6\n"
+        "No-issue SM-cycles: 0\nRAW warp-cycles: 0\nWAW warp-cycles: 0\n"
+        "Control warp-cycles: 0\nStructural warp-cycles: 0\n"
+        "block 0 sm 0 admitted 0 completed 2\nlane 0 r0 = 0\n"
+        "block 1 sm 1 admitted 0 completed 2\nlane 0 r0 = 1\n"
+        "block 2 sm 0 admitted 2 completed 4\nlane 0 r0 = 2\n")
 else()
     message(FATAL_ERROR "Unknown test case: ${CASE}")
 endif()

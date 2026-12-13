@@ -134,3 +134,36 @@ An annotated branch or BAR selects scheduled execution in the CLI even with one
 warp. Use the [divergence example](../../examples/divergence.osm) with
 [divergence.json](../../configs/divergence.json) to see nested paths with a shared
 join.
+
+
+## M6 grid dispatch and shared clock
+
+M6 runs the same decoded program across a grid of blocks. Block IDs follow input
+order. An SM admits one block at a time, provided the block fits its resident warp
+capacity. Each block owns its warp state, barrier generations, and shared bytes.
+The SM's private L1 persists between blocks. On each device cycle the engine
+performs retirement on all occupied SMs, admits queued blocks to free SMs, then
+runs the issue decision on each occupied SM. Each phase visits SMs by increasing
+ID. A completion can free an SM for a replacement block on the same cycle.
+
+```mermaid
+flowchart TD
+    Blocks["Queued blocks"] --> Dispatch["Block dispatcher"]
+    Dispatch --> SM0["SM 0 and private L1"]
+    Dispatch --> SM1["SM 1 and private L1"]
+    SM0 --> Fabric["Shared L2 and DRAM"]
+    SM1 --> Fabric
+```
+
+Grid traces include SM, block, and warp IDs. The CLI also prints each block's
+admission and completion cycle. Grid no-issue counts are occupied SM-cycles
+with no issue, so concurrent stalls can make this count exceed device cycles.
+An idle SM without a block contributes no sample. Fabric-blocked warp-cycles
+count warps whose otherwise ready memory instruction needs the busy shared path.
+
+`sm_count` accepts 1–32, `block_count` accepts 1–1024 and defaults to one, and
+`warps_per_block` defaults to `resident_warps_per_sm`. One block must fit entirely
+on one SM. The [grid example](../../examples/grid_dispatch.osm) with
+[grid.json](../../configs/grid.json) issues six warp instructions across three
+blocks in five device cycles. SMs 0 and 1 run blocks 0 and 1 at cycle zero,
+and SM 0 takes block 2 at cycle two.

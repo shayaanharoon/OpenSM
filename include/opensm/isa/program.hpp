@@ -26,6 +26,8 @@ enum class Opcode : std::uint8_t {
     mov,
     movi,
     laneid,
+    warpid,
+    blockid,
     cmp,
     load,
     store,
@@ -47,9 +49,11 @@ struct Immediate {
     std::size_t destination;
     std::uint32_t value;
 };
-struct LaneId {
+struct Identifier {
     std::size_t destination;
 };
+using LaneId = Identifier;
+
 struct Compare {
     std::size_t predicate, left, right;
 };
@@ -65,7 +69,7 @@ struct ConditionalBranch {
     std::optional<std::size_t> join{};
 };
 
-using Operands = std::variant<std::monostate, Binary, Move, Immediate, LaneId, Compare, Memory,
+using Operands = std::variant<std::monostate, Binary, Move, Immediate, Identifier, Compare, Memory,
                               Branch, ConditionalBranch>;
 
 struct Instruction {

@@ -24,6 +24,11 @@ struct BlockMemory {
     MemoryConfig config{};
 };
 
+struct GridMemory {
+    std::vector<std::uint8_t> global;
+    MemoryConfig config{};
+};
+
 struct MemoryStats {
     std::uint64_t global_instructions{};
     std::uint64_t global_transactions{};

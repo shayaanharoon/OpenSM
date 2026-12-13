@@ -62,7 +62,8 @@ CycleConfig parse_launch(const Json &config, bool timed) {
     for (auto field = config.begin(); field != config.end(); ++field) {
         const auto &key = field.key();
         if (key != "sm_count" && key != "warp_size" && key != "resident_warps_per_sm" &&
-            !(timed && (key == "timing" || key == "memory"))) {
+            !(timed && (key == "timing" || key == "memory" || key == "block_count" ||
+                        key == "warps_per_block"))) {
             throw std::runtime_error("unknown configuration field '" + key + "'");
         }
     }
@@ -72,14 +73,28 @@ CycleConfig parse_launch(const Json &config, bool timed) {
     if (!timed && (sm_count != 1 || resident_warps != 1)) {
         throw std::runtime_error("M1 requires one SM and one resident warp per SM");
     }
-    if (timed && (sm_count != 1 || resident_warps > max_resident_warps)) {
-        throw std::runtime_error("timed mode requires one SM and one to eight resident warps");
+    if (timed && (sm_count > max_sms || resident_warps > max_resident_warps)) {
+        throw std::runtime_error("timed mode supports 1-32 SMs and 1-8 resident warps per SM");
     }
     const auto warp_size = positive_integer(config, "warp_size");
     if (warp_size > max_warp_lanes) {
         throw std::runtime_error("supported warp_size is 1 to 8");
     }
-    return {{static_cast<std::size_t>(warp_size)}, {}, static_cast<std::size_t>(resident_warps)};
+    const auto block_count =
+        config.contains("block_count") ? positive_integer(config, "block_count") : 1;
+    const auto warps_per_block = config.contains("warps_per_block")
+                                     ? positive_integer(config, "warps_per_block")
+                                     : resident_warps;
+    if (block_count > max_grid_blocks || warps_per_block > resident_warps) {
+        throw std::runtime_error("too many blocks or warps per block for the configured grid");
+    }
+    CycleConfig launch;
+    launch.launch.warp_size = static_cast<std::size_t>(warp_size);
+    launch.resident_warps = static_cast<std::size_t>(resident_warps);
+    launch.sm_count = static_cast<std::size_t>(sm_count);
+    launch.block_count = static_cast<std::size_t>(block_count);
+    launch.warps_per_block = static_cast<std::size_t>(warps_per_block);
+    return launch;
 }
 
 std::uint32_t latency_value(const Json &timing, const char *field) {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 — M6
+
+- Added shared-clock multi-SM dispatch, per-block barriers and shared memory, and block placement reports.
+- Added private L1 caches with a shared L2 and DRAM fabric, plus fabric stall accounting.
+- Added BLOCKID and WARPID, exact dispatch and contention tests, and a runnable grid profile.
+
 ## 0.5.0 — M5
 
 - Added timed word accesses, global coalescing, direct-mapped L1/L2, and serialized DRAM service.

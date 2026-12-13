@@ -100,16 +100,17 @@ struct Mnemonic {
 };
 
 constexpr std::array mnemonics{
-    Mnemonic{"ADD"sv, Opcode::add, 3},     Mnemonic{"SUB"sv, Opcode::sub, 3},
-    Mnemonic{"MUL"sv, Opcode::mul, 3},     Mnemonic{"AND"sv, Opcode::bit_and, 3},
-    Mnemonic{"OR"sv, Opcode::bit_or, 3},   Mnemonic{"XOR"sv, Opcode::bit_xor, 3},
-    Mnemonic{"SHL"sv, Opcode::shl, 3},     Mnemonic{"SHR"sv, Opcode::shr, 3},
-    Mnemonic{"MOV"sv, Opcode::mov, 2},     Mnemonic{"MOVI"sv, Opcode::movi, 2},
-    Mnemonic{"CMP"sv, Opcode::cmp, 3},     Mnemonic{"LOAD"sv, Opcode::load, 2},
-    Mnemonic{"STORE"sv, Opcode::store, 2}, Mnemonic{"LDS"sv, Opcode::lds, 2},
-    Mnemonic{"STS"sv, Opcode::sts, 2},     Mnemonic{"BRA"sv, Opcode::bra, 1},
-    Mnemonic{"BR"sv, Opcode::br, 2},       Mnemonic{"BAR"sv, Opcode::bar, 0},
-    Mnemonic{"HALT"sv, Opcode::halt, 0},   Mnemonic{"LANEID"sv, Opcode::laneid, 1},
+    Mnemonic{"ADD"sv, Opcode::add, 3},       Mnemonic{"SUB"sv, Opcode::sub, 3},
+    Mnemonic{"MUL"sv, Opcode::mul, 3},       Mnemonic{"AND"sv, Opcode::bit_and, 3},
+    Mnemonic{"OR"sv, Opcode::bit_or, 3},     Mnemonic{"XOR"sv, Opcode::bit_xor, 3},
+    Mnemonic{"SHL"sv, Opcode::shl, 3},       Mnemonic{"SHR"sv, Opcode::shr, 3},
+    Mnemonic{"MOV"sv, Opcode::mov, 2},       Mnemonic{"MOVI"sv, Opcode::movi, 2},
+    Mnemonic{"CMP"sv, Opcode::cmp, 3},       Mnemonic{"LOAD"sv, Opcode::load, 2},
+    Mnemonic{"STORE"sv, Opcode::store, 2},   Mnemonic{"LDS"sv, Opcode::lds, 2},
+    Mnemonic{"STS"sv, Opcode::sts, 2},       Mnemonic{"BRA"sv, Opcode::bra, 1},
+    Mnemonic{"BR"sv, Opcode::br, 2},         Mnemonic{"BAR"sv, Opcode::bar, 0},
+    Mnemonic{"HALT"sv, Opcode::halt, 0},     Mnemonic{"LANEID"sv, Opcode::laneid, 1},
+    Mnemonic{"WARPID"sv, Opcode::warpid, 1}, Mnemonic{"BLOCKID"sv, Opcode::blockid, 1},
 };
 
 struct BranchLabels {
@@ -177,7 +178,9 @@ Instruction decode(std::string_view statement, std::size_t line, BranchLabels &b
     case Opcode::movi:
         return {opcode, line, Immediate{reg(0), immediate(operands[1], line)}};
     case Opcode::laneid:
-        return {opcode, line, LaneId{reg(0)}};
+    case Opcode::warpid:
+    case Opcode::blockid:
+        return {opcode, line, Identifier{reg(0)}};
     case Opcode::cmp:
         return {opcode, line, Compare{pred(), reg(1), reg(2)}};
     case Opcode::load:

@@ -21,6 +21,9 @@ struct CycleConfig {
     CycleOptions timing;
     std::size_t resident_warps = 1;
     std::optional<MemoryConfig> memory{};
+    std::size_t sm_count = 1;
+    std::size_t block_count = 1;
+    std::size_t warps_per_block = 1;
 };
 
 [[nodiscard]] FunctionalConfig parse_functional_config(std::string_view source);

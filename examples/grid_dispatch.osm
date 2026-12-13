@@ -1,0 +1,3 @@
+# Every block writes its ID to r0.
+BLOCKID r0
+HALT

@@ -65,10 +65,25 @@ conflict cycles. Every lane ended with 42.
 
 The model reports issued memory instructions, coalesced transactions, L1 and L2 probes,
 DRAM bytes in each direction, shared bank conflict cycles, and memory-blocked warp-cycles.
-A warp is memory-blocked while its own operation occupies the port or another operation
-prevents its next memory instruction from issuing. Multi-SM DRAM arbitration and
-contention belong to M6. M5 has one outstanding memory instruction and models DRAM as fixed
-latency plus transfer time.
+A warp is memory-blocked while its own operation occupies its SM's port or a local
+operation prevents its next memory instruction from issuing.
+
+### M6 shared memory fabric
+
+Each SM has a private L1 and one memory instruction slot. All SMs share the L2
+tags, DRAM timing, and device-global bytes. An all-L1-hit load or a block-shared
+operation can proceed independently of the shared fabric. Global stores and
+loads with at least one L1 miss acquire the fabric for the full modeled instruction
+latency. Other requests wait without allocating tags or sampling load values.
+An eligible request wins in ascending SM order within a cycle. The fabric
+has one service slot, so it models contention with backpressure and has no
+independent request queue. Tag updates for a fabric access are visible to the
+next fabric access after service completes.
+
+Stores update device-global bytes at retirement. Loads sample the latest
+retired values at issue, and all SMs retire before any SM issues that cycle.
+BAR synchronizes warps belonging to one block. Shared bytes are private to each
+block and follow it through dispatch.
 
 ## Metrics and planned exports
 

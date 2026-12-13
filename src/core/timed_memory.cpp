@@ -65,14 +65,53 @@ bool contains(std::span<const std::optional<std::size_t>> tags, std::size_t line
 
 } // namespace
 
-MemoryTiming::MemoryTiming(BlockMemory &memory) : memory_{memory} {
-    validate_memory_config(memory.config);
-    l1_.resize(memory.config.l1_lines);
-    l2_.resize(memory.config.l2_lines);
+MemoryFabric::MemoryFabric(std::span<std::uint8_t> global, MemoryConfig config)
+    : global_{global}, config_{config} {
+    validate_memory_config(config_);
+    l2_.resize(config_.l2_lines);
+}
+
+bool MemoryFabric::ready(std::uint64_t cycle) const { return cycle - issued_ >= latency_; }
+
+MemoryTiming::MemoryTiming(MemoryFabric &fabric) : fabric_{fabric}, l1_(fabric.config_.l1_lines) {}
+
+bool MemoryTiming::can_issue(std::uint64_t cycle, const isa::Instruction &instruction,
+                             const WarpState &warp, std::uint32_t mask) const {
+    using isa::Opcode;
+    if (fabric_.ready(cycle) || instruction.opcode == Opcode::lds ||
+        instruction.opcode == Opcode::sts) {
+        return true;
+    }
+    if (instruction.opcode != Opcode::load) {
+        return false;
+    }
+
+    // With the fabric busy, a LOAD can issue only if every active line hits in this SM's L1.
+    const auto &operands = std::get<isa::Memory>(instruction.operands);
+    for (std::size_t lane = 0; lane < warp.lanes.size(); ++lane) {
+        if ((mask & (std::uint32_t{1} << lane)) == 0) {
+            continue;
+        }
+        const auto address =
+            static_cast<std::int64_t>(warp.lanes[lane].registers[operands.base]) + operands.offset;
+        if (address < 0 || address > std::numeric_limits<std::uint32_t>::max() ||
+            !contains(l1_, static_cast<std::size_t>(address) / fabric_.config_.line_bytes)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void MemoryTiming::reserve(const MemoryAccess &access, std::uint64_t cycle) {
+    if (access.uses_fabric) {
+        fabric_.issued_ = cycle;
+        fabric_.latency_ = access.latency;
+    }
 }
 
 MemoryAccess MemoryTiming::issue(const isa::Instruction &instruction, const WarpState &warp,
-                                 std::uint32_t mask, MemoryStats &stats) {
+                                 std::uint32_t mask, std::span<const std::uint8_t> shared,
+                                 MemoryStats &stats) {
     using isa::Opcode;
     const auto [reg, base, offset] = std::get<isa::Memory>(instruction.operands);
     MemoryAccess access;
@@ -80,7 +119,7 @@ MemoryAccess MemoryTiming::issue(const isa::Instruction &instruction, const Warp
     access.mask = mask;
     access.shared = instruction.opcode == Opcode::lds || instruction.opcode == Opcode::sts;
     access.store = instruction.opcode == Opcode::store || instruction.opcode == Opcode::sts;
-    const std::span<const std::uint8_t> bytes = access.shared ? memory_.shared : memory_.global;
+    const std::span<const std::uint8_t> bytes = access.shared ? shared : fabric_.global_;
     std::set<std::size_t> store_addresses;
     for (std::size_t lane = 0; lane < warp.lanes.size(); ++lane) {
         if (!active(access, lane)) {
@@ -109,8 +148,9 @@ MemoryAccess MemoryTiming::issue(const isa::Instruction &instruction, const Warp
     return access;
 }
 
-void MemoryTiming::retire(const MemoryAccess &access, WarpState &warp) {
-    std::span<std::uint8_t> bytes = access.shared ? memory_.shared : memory_.global;
+void MemoryTiming::retire(const MemoryAccess &access, WarpState &warp,
+                          std::span<std::uint8_t> shared) {
+    auto bytes = access.shared ? shared : fabric_.global_;
     for (std::size_t lane = 0; lane < warp.lanes.size(); ++lane) {
         if (!active(access, lane)) {
             continue;
@@ -123,8 +163,8 @@ void MemoryTiming::retire(const MemoryAccess &access, WarpState &warp) {
     }
 }
 
-std::uint64_t MemoryTiming::service(const MemoryAccess &access, MemoryStats &stats) {
-    const auto &config = memory_.config;
+std::uint64_t MemoryTiming::service(MemoryAccess &access, MemoryStats &stats) {
+    const auto &config = fabric_.config_;
     if (access.shared) {
         ++stats.shared_instructions;
         std::array<std::uint32_t, 64> bank_requests{};
@@ -156,8 +196,9 @@ std::uint64_t MemoryTiming::service(const MemoryAccess &access, MemoryStats &sta
         if (l1_hit && !access.store) {
             continue;
         }
+        access.uses_fabric = true;
         latency += config.l2_latency;
-        const bool l2_hit = contains(l2_, line);
+        const bool l2_hit = contains(fabric_.l2_, line);
         ++(l2_hit ? stats.l2_hits : stats.l2_misses);
         if (!l2_hit || access.store) {
             const auto bytes = access.store ? covered_bytes : config.line_bytes;
@@ -168,7 +209,7 @@ std::uint64_t MemoryTiming::service(const MemoryAccess &access, MemoryStats &sta
         }
         if (!access.store) {
             l1_[line % l1_.size()] = line;
-            l2_[line % l2_.size()] = line;
+            fabric_.l2_[line % fabric_.l2_.size()] = line;
         }
     }
     return latency;

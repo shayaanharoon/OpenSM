@@ -10,6 +10,7 @@
 #include <iostream>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -68,7 +69,8 @@ void print_timing(const opensm::CycleResult &result, bool scheduled) {
               << "Retired warp instructions: " << result.retired << '\n';
     if (scheduled) {
         const auto &stalls = result.scheduler_stalls;
-        std::cout << "No-issue cycles: " << stalls.no_issue << '\n'
+        std::cout << (result.blocks.empty() ? "No-issue cycles: " : "No-issue SM-cycles: ")
+                  << stalls.no_issue << '\n'
                   << "RAW warp-cycles: " << stalls.raw << '\n'
                   << "WAW warp-cycles: " << stalls.waw << '\n'
                   << "Control warp-cycles: " << stalls.control << '\n'
@@ -85,6 +87,9 @@ void print_timing(const opensm::CycleResult &result, bool scheduled) {
             event.kind == opensm::CycleEventKind::issue ? "issue" : "retire";
         std::cout << "cycle " << event.cycle << ' ' << phase;
         if (scheduled) {
+            if (!result.blocks.empty()) {
+                std::cout << " sm " << event.sm << " block " << event.block;
+            }
             std::cout << " warp " << event.warp;
         }
         std::cout << " pc " << event.pc;
@@ -110,6 +115,56 @@ void print_memory(const opensm::CycleResult &result) {
               << "Shared conflict cycles: " << memory.shared_conflict_cycles << '\n';
 }
 
+std::vector<opensm::WarpState> make_warps(const opensm::CycleConfig &config) {
+    std::vector<opensm::WarpState> warps(config.warps_per_block);
+    for (auto &warp : warps) {
+        warp.lanes.resize(config.launch.warp_size);
+    }
+    return warps;
+}
+
+void print_warps(std::span<const opensm::WarpState> warps) {
+    for (std::size_t id = 0; id < warps.size(); ++id) {
+        if (warps.size() > 1) {
+            std::cout << "warp " << id << '\n';
+        }
+        const auto &lanes = warps[id].lanes;
+        for (std::size_t lane = 0; lane < lanes.size(); ++lane) {
+            std::cout << "lane " << lane << " r0 = " << lanes[lane].registers[0] << '\n';
+        }
+    }
+}
+
+int execute_grid(const opensm::isa::Program &program, const opensm::CycleConfig &config) {
+    std::vector<opensm::GridBlock> blocks(config.block_count);
+    for (auto &block : blocks) {
+        block.warps = make_warps(config);
+        if (config.memory) {
+            block.shared.resize(4096);
+        }
+    }
+    std::optional<opensm::GridMemory> storage;
+    auto *const memory = config.memory.has_value()
+                             ? &storage.emplace(opensm::GridMemory{
+                                   std::vector<std::uint8_t>(opensm::cli_global_memory_bytes),
+                                   config.memory.value_or(opensm::MemoryConfig{})})
+                             : nullptr;
+    const auto result = opensm::run_grid(
+        program, blocks, {config.sm_count, config.resident_warps, config.timing}, memory);
+    print_timing(result, true);
+    if (memory != nullptr) {
+        print_memory(result);
+        std::cout << "Fabric warp-cycles: " << result.scheduler_stalls.fabric << '\n';
+    }
+    for (std::size_t id = 0; id < blocks.size(); ++id) {
+        const auto &placement = result.blocks[id];
+        std::cout << "block " << id << " sm " << placement.sm << " admitted " << placement.admitted
+                  << " completed " << placement.completed << '\n';
+        print_warps(blocks[id].warps);
+    }
+    return 0;
+}
+
 int execute(const Invocation &invocation) {
     opensm::CycleConfig config;
     if (invocation.config != nullptr) {
@@ -121,12 +176,12 @@ int execute(const Invocation &invocation) {
         }
     }
     const auto program = opensm::isa::assemble(read_file(invocation.program));
-    std::vector<opensm::WarpState> warps(config.resident_warps);
-    for (auto &warp : warps) {
-        warp.lanes.resize(config.launch.warp_size);
+    config.timing.trace = invocation.trace;
+    if (config.sm_count > 1 || config.block_count > 1) {
+        return execute_grid(program, config);
     }
+    auto warps = make_warps(config);
     if (invocation.mode == Mode::timed) {
-        config.timing.trace = invocation.trace;
         const bool block_control = std::ranges::any_of(program.instructions(), [](const auto &ins) {
             const auto *branch = std::get_if<opensm::isa::ConditionalBranch>(&ins.operands);
             return ins.opcode == opensm::isa::Opcode::bar || (branch && branch->join);
@@ -153,15 +208,7 @@ int execute(const Invocation &invocation) {
         std::cout << "Executed warp instructions: " << warp.instructions_executed << '\n';
     }
 
-    for (std::size_t id = 0; id < warps.size(); ++id) {
-        if (warps.size() > 1) {
-            std::cout << "warp " << id << '\n';
-        }
-        const auto &lanes = warps[id].lanes;
-        for (std::size_t lane = 0; lane < lanes.size(); ++lane) {
-            std::cout << "lane " << lane << " r0 = " << lanes[lane].registers[0] << '\n';
-        }
-    }
+    print_warps(warps);
     return 0;
 }
 
