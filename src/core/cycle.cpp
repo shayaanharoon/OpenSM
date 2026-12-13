@@ -644,9 +644,10 @@ void issue_sm(ScheduledSm &sm, Tick tick, std::span<const isa::Instruction> inst
         count_stall(result.scheduler_stalls, readiness[id]);
     }
 
-    const auto selected = sm.scheduler.select(std::span{readiness}.first(warps.size()), pressure);
+    const auto selected_id = sm.scheduler.select(std::span{readiness}.first(warps.size()), pressure)
+                                 .value_or(warps.size());
     for (std::size_t id = 0; id < warps.size(); ++id) {
-        if (readiness[id] != WarpReadiness::ready || selected == id) {
+        if (readiness[id] != WarpReadiness::ready || selected_id == id) {
             sm.ready_wait[id] = 0;
         } else {
             ++result.execution.eligible_wait_warp_cycles;
@@ -654,7 +655,7 @@ void issue_sm(ScheduledSm &sm, Tick tick, std::span<const isa::Instruction> inst
                 std::max(result.execution.max_eligible_wait_cycles, ++sm.ready_wait[id]);
         }
     }
-    if (!selected) {
+    if (selected_id == warps.size()) {
         if (sm.barrier.arrivals != 0 && sm.barrier.arrivals == sm.runnable &&
             std::ranges::all_of(sm.residents,
                                 [](const ResidentWarp &warp) { return warp.operations.empty(); })) {
@@ -664,7 +665,7 @@ void issue_sm(ScheduledSm &sm, Tick tick, std::span<const isa::Instruction> inst
         ++result.scheduler_stalls.no_issue;
         return;
     }
-    const auto id = *selected;
+    const auto id = selected_id;
     auto &resident = sm.residents[id];
     const auto pc = resident.fetch_pc;
     if (pc >= instructions.size()) {
